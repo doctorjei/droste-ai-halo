@@ -3,6 +3,11 @@
 # backticks (code spans) and literal $VARs the reader is meant to see. Not
 # expanding them is the point, so SC2016 is silenced for the block rather than
 # line by line.
+if test -n "${_tuish_report_loaded:-}"; then return 0; fi
+_tuish_report_loaded=1
+
+tuish_need ui existing paths emit
+
 # shellcheck disable=SC2016
 write_notes() {
   # $f is the spelling; only the redirect resolves it.
@@ -357,34 +362,6 @@ box_hstsv() {
   local box=$1
   if [[ -n "${CFG_PORT[$box]:-}" ]]; then printf '%s' "${CFG_HSTSV[$box]:-}"
   else printf '%s' "${EXD_HSTSV[$box]:-}"; fi
-}
-
-box_state() {  # box → ACTIVE|STOPPED|none|UNKNOWN
-  local box=$1 state="" asked=0
-  if [[ -n $RUNTIME ]]; then
-    # Distinguish "asked, nothing there" from "could not ask": with no runtime, or
-    # a query that errored, `none` would claim the box does not exist when the
-    # truth is we have no way to tell. Only a successful query earns `none`.
-    if state=$("$RUNTIME" ps -a --filter "name=^$(box_ctr "$box")\$" \
-               --format '{{.State}}' 2>/dev/null | head -n1); then
-      asked=1
-    else
-      state=""
-    fi
-  fi
-  if [[ -z $state ]]; then
-    if [[ -n "${SESSION_STATE[$box]:-}" ]]; then
-      printf '%s' "${SESSION_STATE[$box]}"
-    elif [[ -n "${EX_CTR[$box]:-}" ]]; then
-      [[ ${EX_CTR[$box]} == running ]] && printf 'ACTIVE' || printf 'STOPPED'
-    elif [[ $asked -eq 1 ]]; then
-      printf 'none'
-    else
-      printf 'UNKNOWN'
-    fi
-  else
-    [[ $state == running ]] && printf 'ACTIVE' || printf 'STOPPED'
-  fi
 }
 
 # The table geometry:

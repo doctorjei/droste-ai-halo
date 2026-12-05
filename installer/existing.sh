@@ -2,7 +2,11 @@
 # ONE container per box, named exactly like the image stem. The FILE name drops
 # the redundant "droste-" prefix (the emit dir is a user-facing directory), and
 # the systemd user unit that starts the box at host boot drops the "-halo".
-box_ctr()   { printf 'droste-%s-halo' "$1"; }
+if test -n "${_tuish_existing_loaded:-}"; then return 0; fi
+_tuish_existing_loaded=1
+
+tuish_need ui cfg paths
+
 ini_file()  { printf '%s/%s-halo.ini' "$EMIT_DIR" "$1"; }
 unit_name() { printf 'droste-%s.service' "$1"; }
 unit_file() { printf '%s/.config/systemd/user/%s' "$HOME" "$(unit_name "$1")"; }
@@ -21,49 +25,9 @@ box_cfg_file() {  # box → path ("" when the config dir is not known yet)
   [[ -n $d ]] && printf '%s/%s' "$d" "${BOX_CFG[$1]}"
 }
 
-# Where a box's config files USED TO live: the box's program bind, which an ini
-# written before s79 records as the `/opt/data` volume. Used only to DETECT and
-# REPORT a config left behind — nothing here moves or deletes anything.
-# ⭐ EXD_PATH, NEVER PATHS: the question is where the PREVIOUS run put them, and
-# PATHS holds where THIS run will. On a fresh box there is no answer and there is
-# nothing to have been left behind, which is the same thing.
-box_retired_cfg_dir() {  # box → path ("" when no previous run recorded one)
-  printf '%s' "${EXD_PATH["$1:program"]:-}"
-}
-
 # The name of one of the five serve settings for a box: DROSTE_<APP>_<KEY>.
 cfg_name() {  # box key → DROSTE_<APP>_<KEY>
   printf 'DROSTE_%s_%s' "${BOX_APP[$1]}" "$2"
-}
-
-dest_to_label() {  # box dest → label ("" if unknown)
-  local box=$1 dest=$2 pair
-  # /opt/program-cache is the PER-BOX cache root (s38 taxonomy) and /opt/caches
-  # the SHARED compute one — one letter apart on the container side, and two
-  # different host roots. An ini written before s38 has no /opt/program-cache
-  # bind at all; that is not an error, it just means nothing seeds `pcache`.
-  #
-  # 🚨 TWO DESTS MAP TO `program`, AND THAT IS READ-TOLERANTLY BY DESIGN (s79).
-  # The box's program volume was mounted at /opt/data until the config surface
-  # moved out of it; the HOST side of that bind did not move at all (it has been
-  # spelled `<base>/<box>/program` since s41), so an old ini's /opt/data line
-  # names exactly the directory this run calls `program`. Reading it as anything
-  # else would lose the box's model tree, its custom nodes and its ds4 sessions.
-  # ⚠️ /opt/config is the NEW per-box root and an ini written before it has none
-  # — which is exactly the shape report_retired_configs reads, so an unseeded
-  # `config` is a fact this parser must hand on rather than paper over.
-  case "$dest" in
-    /opt/program|/opt/data) printf 'program'; return 0 ;;
-    /opt/config) printf 'config'; return 0 ;;
-    /opt/program-cache) printf 'pcache'; return 0 ;;
-    /opt/models) printf 'models'; return 0 ;;
-    /opt/caches) printf 'caches'; return 0 ;;
-    */.cache/huggingface) printf 'hf'; return 0 ;;
-  esac
-  for pair in ${BOX_EXTRA_BINDS[$box]}; do
-    if [[ ${pair#*:} == "$dest" ]]; then printf '%s' "${pair%%:*}"; return 0; fi
-  done
-  printf ''
 }
 
 # Read back what the last run wrote. NO MIGRATION (Jei s38 Q4): an ini from

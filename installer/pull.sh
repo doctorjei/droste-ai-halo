@@ -6,6 +6,11 @@
 # silencing everything). The API reports byte counts regardless of tty: bring up
 # a transient service, POST the Docker-compat /images/create, and aggregate the
 # JSON stream into ONE line per image.
+if test -n "${_tuish_pull_loaded:-}"; then return 0; fi
+_tuish_pull_loaded=1
+
+tuish_need ui execute
+
 PULL_SOCK=""
 PULL_SVC_PID=""
 

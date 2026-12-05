@@ -1,4 +1,9 @@
 # ── Preflight (warns; one hard stop) ─────────────────────────────────────────
+if test -n "${_tuish_preflight_loaded:-}"; then return 0; fi
+_tuish_preflight_loaded=1
+
+tuish_need ui state
+
 preflight() {
   section "Preflight" intro
   say ""

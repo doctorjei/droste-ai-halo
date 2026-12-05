@@ -41,11 +41,10 @@
 # `usage()` already relies on ("reaching up to the help text a host program
 # supplies is how the layer gets one").
 # ⚠️ AND THE STATE VARIABLE IS `ARG_DRY_RUN`, ASSIGNED ONLY BY THE OPTION LOOP,
-# for the same layering reason: `check-installer-layering.sh` DERIVES its
-# forbidden set as "every SHOUTING-CASE name the program assigns outside the
-# layer", so a `DRY_RUN` assigned here would become a name the option loop is
-# forbidden to touch. Assigned in the loop and only READ here, it is a layer
-# output — the same shape, and the same wart, as `ARG_BOXES`.
+# for the same layering reason: a SHOUTING-CASE name assigned outside the layer
+# is a droste global, and the layer may not read one. Assigned in the loop and
+# only READ here, it is a layer output — the same shape, and the same wart, as
+# `ARG_BOXES`.
 # ⚠️ The palette (`C_TEXT`, `C_NOTB`, `RESET`) is read at CALL time, long after
 # `ui.sh` has run — and so is `path_within`, the ONE ui.sh function this file
 # calls. ⭐ THAT IS THE WHOLE LICENCE AND IT IS EXACTLY AS NARROW AS THE PALETTE
@@ -62,6 +61,11 @@
 # Is this a dry run? Every guard in the program asks it this way rather than
 # testing the variable, so the one place that decides can grow a second
 # condition (a --dry-run-logged, say) without a sweep.
+if test -n "${_tuish_dryrun_loaded:-}"; then return 0; fi
+_tuish_dryrun_loaded=1
+
+tuish_need ui
+
 dry::on() { [[ ${ARG_DRY_RUN:-0} -eq 1 ]]; }
 
 # ── The line kinds (§4 of the plan) ──────────────────────────────────────────
@@ -192,8 +196,8 @@ dry::model_dir() {   # spelled → record a directory this run would have create
 # is exactly as intercept-worthy as the create: a host that models the create
 # must model the test, or its own model is invisible to the code that needs it.
 # ⭐ Cutting a hole in the layer to call `dry::modelled` from `ensure_dir` would
-# cost the property check-installer-layering.sh protects; a fourth declared input
-# goes through the seam the layer already has, exactly as UI_MKDIR did in s80.
+# cost the layer's blindness (rule 2); a fourth declared input goes through the
+# seam the layer already has, exactly as UI_MKDIR did in s80.
 # ⚠️ A host with no dry run points UI_DIR_EXISTS at something that runs
 # `[[ -d $2 ]]`, and the layer never knows the difference.
 ui_dir_exists() {   # spelled resolved → 0 when the directory is there, or would be
@@ -203,8 +207,8 @@ ui_dir_exists() {   # spelled resolved → 0 when the directory is there, or wou
 
 # ── ui_mkdir — what the UI layer calls instead of mkdir (the UI_MKDIR seam) ──
 # 🚨 THE LAYER MAY NOT CALL dry::fs, AND THAT IS NOT A TECHNICALITY. Its rule 2
-# is "the layer never calls back out", check-installer-layering.sh enforces it,
-# and Jei's reason for the rule is that the drawing should lift into another
+# is "the layer never calls back out", and Jei's reason for the rule is that
+# the drawing should lift into another
 # project of his. A dry-run wrapper reached from inside it would be precisely
 # the "single line reaching for a box name because the box name happened to be
 # in scope" that the rule's own header warns nobody would notice.

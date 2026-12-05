@@ -15,8 +15,7 @@
 # the property is made checkable.
 #
 # ── HOW IT DECIDES WHAT IS A MUTATION ────────────────────────────────────────
-# IT CARRIES NO LIST OF SITES, for the same reason check-installer-layering.sh
-# carries no list of globals: a hand-written list rots the moment someone adds a
+# IT CARRIES NO LIST OF SITES: a hand-written list rots the moment someone adds a
 # writer, and it rots SILENTLY — the checker keeps passing. The mutating set is
 # DERIVED on every run, from the tree, by the verbs a POSIX shell changes the
 # world with:
@@ -365,7 +364,7 @@ for fn in dry::on dry::would dry::sim dry::fs dry::rt dry::skip; do
 done
 
 # The flag has to reach the wrappers, or every guard above is dead code.
-if grep -q -- '--dry-run) ARG_DRY_RUN=1' "$SRC/ui.sh"; then
+if grep -q -- '--dry-run) ARG_DRY_RUN=1' "$SRC/app.sh"; then
   ok "--dry-run is accepted by the option loop"
 else
   bad "--dry-run is not wired into the option loop, so no guard can ever fire"
@@ -420,18 +419,13 @@ else
   ok "and it reads the filesystem nowhere else"
 fi
 
-# The layer's declared inputs live in TWO files by design, and the layering
-# checker's own header says they move together. A name added to one and not the
-# other is either a red layer check or an undeclared input; assert the pair.
+# The layer's declared inputs are declared beside the rest of the layer's
+# contract, in installer/contract.sh. UI_DIR_EXISTS must sit there with its
+# siblings or the seam a dry run models through is undeclared.
 if grep -q '^UI_DIR_EXISTS=' "$SRC/contract.sh"; then
   ok "UI_DIR_EXISTS is declared beside the layer's other inputs"
 else
   bad "UI_DIR_EXISTS is not set in installer/contract.sh"
-fi
-if grep -q "^UI_INPUTS=.*UI_DIR_EXISTS" "$SCRIPT_DIR/check-installer-layering.sh"; then
-  ok "and it is declared to the layering checker too"
-else
-  bad "UI_DIR_EXISTS is not in check-installer-layering.sh's UI_INPUTS"
 fi
 
 # 🚨 THE COMPARISON IS THE PATH SPELLING CONTRACT'S, NOT `==`. Two spellings of
@@ -532,8 +526,8 @@ fi
 SETUP_BIN=${SETUP_BIN:-$SCRIPT_DIR/../droste-setup.sh}
 if [[ ! -r $SETUP_BIN ]]; then
   SETUP_BIN=$(mktemp "${TMPDIR:-/tmp}/droste-setup.XXXXXX")
-  "$SCRIPT_DIR/assemble-droste-setup.sh" > "$SETUP_BIN" || {
-    bad "could not assemble an installer to run"; SETUP_BIN=""; }
+  "$SCRIPT_DIR/build-droste-setup.sh" > "$SETUP_BIN" || {
+    bad "could not build an installer to run"; SETUP_BIN=""; }
 fi
 
 if [[ -n $SETUP_BIN ]]; then

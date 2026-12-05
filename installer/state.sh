@@ -1,4 +1,9 @@
 # ── State ────────────────────────────────────────────────────────────────────
+if test -n "${_tuish_state_loaded:-}"; then return 0; fi
+_tuish_state_loaded=1
+
+tuish_need ui
+
 declare -A ACTION            # box → new|keep|recreate|modify
 declare -A CFG_BOXSV         # box → 1|""  serve when the BOX starts (<box>.cfg)
 declare -A CFG_HSTSV         # box → 1|""  start the box at HOST BOOT (user unit)
@@ -34,8 +39,6 @@ HF_CACHE=""
 # one — $HOME there produced a container-side destination that does not exist,
 # which silently unsatisfied the CRITICAL hf-cache bind and re-downloaded
 # gigabytes into the container layer.
-USER_HOME=$(getent passwd "$(id -un)" 2>/dev/null | cut -d: -f6)
-[[ -n $USER_HOME ]] || USER_HOME=$HOME
 COMPUTE_CACHE=""             # shared MIOpen/Triton/torch/vLLM kernel cache
 MODELS_DIR=""                # "" = not configured
 EMIT_DIR=""

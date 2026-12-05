@@ -10,6 +10,11 @@
 # a survivor reaching arithmetic, and the dispatch below is where that is
 # enforced. ⭐ Describe a bracket expression by what it MEASURABLY admits in the
 # caller's locale, never by what its characters look like.
+if test -n "${_tuish_interview_loaded:-}"; then return 0; fi
+_tuish_interview_loaded=1
+
+tuish_need ui contract paths
+
 select_boxes() {
   local box tok idx clean bad dw
   declare -A want=()
@@ -44,7 +49,7 @@ select_boxes() {
       "$C_BRK" "$C_OPTD" "All" "$C_BRK" "$C_OPTD" " All boxes" "$RESET"
     say ""
     while :; do
-      ask_raw "Select boxes - names or numbers, space-separated $(dflt All): "
+      ask_text "Select boxes - names or numbers, space-separated" All
       [[ -z $ANS ]] && ANS=All
       want=()
       bad=""
@@ -307,29 +312,6 @@ family_base() {   # leaf...
   [[ $seen -eq 0 ]] && return 0     # nothing recorded: caller keeps its factory
   printf '%s' "$first"
   return 0
-}
-
-# The label as the note says it out loud, DERIVED from BIND_TITLE: a leaf is
-# named once (contract.sh) and its mid-sentence form is that name, lowercased.
-# "pcache" is this script's word for them, not the reader's.
-#
-# ⚠️ THE ARMS BELOW ARE THE EXCEPTIONS, and they are listed so they READ as
-# exceptions rather than as three more copies of a name:
-#   pcache  has no title at all — its prompt is written out (BIND_PROMPT), so
-#           there is nothing to lowercase and the word is given here.
-#   input   "input files" / "output files" name a CATEGORY at a prompt and read
-#   output  as clutter in a sentence ("Input for comfyui will be moved to …").
-# Anything else is its title in lower case, and a leaf with no title is a bug
-# that `set -u` reports rather than papering over with the label.
-leaf_word() {  # label → display word
-  local title
-  case "$1" in
-    pcache) printf 'program cache'; return 0 ;;
-    input)  printf 'input';         return 0 ;;
-    output) printf 'output';        return 0 ;;
-  esac
-  title=${BIND_TITLE[$1]}
-  printf '%s' "${title,,}"
 }
 
 # 🗑️ `leaf_dir` LIVED HERE AND WAS DELETED IN s79. It translated exactly one
@@ -826,39 +808,12 @@ general_setup() {
 
 # ── Filesystem probe + overlay mitigation (the ecryptfs lesson) ──────────────
 FSTYPE=""
-probe_fstype() {  # dir → FSTYPE
-  local d
-  d=$(fs_path "$1")     # findmnt takes a path, not a spelling
-  if [[ -n "${DROSTE_SETUP_FSTYPE:-}" ]]; then
-    FSTYPE=$DROSTE_SETUP_FSTYPE
-    return 0
-  fi
-  while [[ ! -e $d && $d != / ]]; do d=$(dirname "$d"); done
-  FSTYPE=$(findmnt -n -o FSTYPE --target "$d" 2>/dev/null) \
-    || FSTYPE=$(stat -f -c %T "$d" 2>/dev/null) || FSTYPE=unknown
-  [[ -z $FSTYPE ]] && FSTYPE=unknown
-  return 0
-}
-
 MIT_ALL=""        # ""=unset, else fuse|copy|ignore applied to all later paths
 MIT_ASKED=0
 MIT_MODE=""       # result of the last mitigate_path call ("" = nothing needed)
 # Directories already settled, in the spelling they were answered in. A user who
 # answers two questions with ONE directory is asked about it once.
 MIT_SEEN=()
-
-# One continuous block of prose, word-wrapped to the screen and indented two.
-# The color is a parameter because two voices use this same block: body text
-# for the Data Mapping explainer, and the quieter question-text gray for a note
-# that stands immediately above a prompt (nobase_note's voice).
-prose() {   # text [color]
-  local w line col=${2:-$C_TEXT}
-  w=$(( $(disp_width) - 2 ))
-  while IFS= read -r line; do
-    printf '  %s%s%s\n' "$col" "$line" "$RESET"
-  done < <(printf '%s\n' "$1" | fold -s -w "$w" | sed 's/[[:space:]]*$//')
-  return 0
-}
 
 # The Data Mapping section: shown for a writable path that lands on a filesystem
 # kernel overlayfs will not take, at the moment that path is answered, and again

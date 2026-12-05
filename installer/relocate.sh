@@ -17,6 +17,11 @@
 # ⚠️ THE VENV OVERLAY UPPER LEFT THE CACHE FAMILY IN s79 and is under the box's
 # `program` leaf now. It is the one thing here that was ever on the wrong side of
 # the wipe, and it cost a working box.
+if test -n "${_tuish_relocate_loaded:-}"; then return 0; fi
+_tuish_relocate_loaded=1
+
+tuish_need ui contract paths interview
+
 DATA_ROOT=""     # "" = factory_root data   ($XDG_DATA_HOME/droste)
 DATA_AUTO=0      # 1 = every box's data dir is <base>/<box>, never asked
 PCACHE_ROOT=""   # "" = factory_root pcache ($XDG_CACHE_HOME/droste/program)
@@ -26,67 +31,12 @@ SERVE_MODE=n     # y|n|c — serve at box start, install-wide (c = ask per box)
 HOST_MODE=n      # y|n|c — start at host boot, install-wide (c = ask per box)
 CLEAR_STALE_ALL=0  # 1 = stale program caches are cleared for every box, never asked
 
-data_root()   { printf '%s' "${DATA_ROOT:-$(factory_root data)}"; }
-pcache_root() { printf '%s' "${PCACHE_ROOT:-$(factory_root pcache)}"; }
-
 # 1 when this label needs no question (General Setup already placed it).
 # Every data-family bind — config, program, user, input, output, workspace — sits
 # under the box's own directory (Jei s38 K, amended s41), so they ride on the one
 # data answer and are never asked on their own.
 auto_label() {  # label
   if [[ $1 == pcache ]]; then [[ $PCACHE_AUTO -eq 1 ]]; else [[ $DATA_AUTO -eq 1 ]]; fi
-}
-
-# Where General Setup's roots PUT this label. Deliberately ignores a modify
-# box's recorded path: the recorded value's job is to SEED the General Setup
-# questions (family_base), not to override the answer given there. Letting it
-# do both is what silently discarded a freshly typed base — the user was asked
-# where the family goes, answered, and the box stayed where it was.
-#
-# ⭐ THE LEAF IS THE LABEL, FULL STOP (s79). It used to go through leaf_dir, which
-# existed for exactly one translation — the `data` label into a `program`
-# directory — while both of that label's user-facing strings already said
-# "Program Data". Renaming the label to `program` deleted the translation rather
-# than maintaining it, which is what "do not let internal and external language
-# diverge" buys in practice.
-path_derived() {  # box label → derived path
-  local box=$1 label=$2 root
-  if [[ $label == pcache ]]; then
-    printf '%s/%s' "$(pcache_root)" "$box"
-  elif [[ $label == program ]]; then
-    printf '%s/%s/%s' "$(data_root)" "$box" "$label"
-  else
-    # Every data-family bind hangs off THIS BOX'S DIRECTORY, as a SIBLING of the
-    # others (s41: the old nesting was an oversight). That directory is the
-    # PARENT of the program dir once one has been settled this run — so a
-    # program path typed somewhere unexpected still takes config, input and
-    # output along with it, which is what the old code did back when they lived
-    # inside it.
-    if [[ -n "${PATHS["$box:program"]:-}" ]]; then
-      root=${PATHS["$box:program"]%/*}
-    else
-      root=$(data_root)/$box
-    fi
-    printf '%s/%s' "$root" "$label"
-  fi
-}
-
-# The DEFAULT a per-box prompt offers: a modify box's recorded path, else the
-# derived placement. Only ever a prompt default — an auto-placed family takes
-# path_derived instead, so an answer always beats a memory.
-#
-# Both branches hand back a spelling somebody chose: the recorded branch the
-# user's own, the derived one the data root's (path_derived hangs the box off a
-# root that was itself typed, accepted, or — when the election was declined —
-# spelled by factory_root). Nothing here needs a display conversion, and nothing
-# here may be handed to the filesystem without fs_path.
-path_default() {  # box label → default path (existing value > family base)
-  local box=$1 label=$2
-  if [[ ${ACTION[$box]} == modify && -n "${EXD_PATH["$box:$label"]:-}" ]]; then
-    printf '%s' "${EXD_PATH["$box:$label"]}"
-    return 0
-  fi
-  path_derived "$box" "$label"
 }
 
 # Which labels of a box ended up on an overlay-hostile filesystem, and the
@@ -222,45 +172,6 @@ set_bind_path() {  # box label [force-prompt]
 # line naming the old paths safe to delete by hand. Compute caches are never
 # tested and never cleared: they are content-keyed and shared by every box.
 
-# Is this top-level entry of <label>'s root something a RETIRED placement left
-# there — i.e. an overlay upper that has since moved to a root of its own?
-# ⭐ DERIVED FROM THE TWO TABLES AND NOTHING ELSE: OVERLAY_UPPER_WAS says which
-# label an upper used to hang off, BOX_OVERLAY_UPPERS says where under its
-# CURRENT root it sits, and the upper's own directory is the first component of
-# that relative path (`venv/lib/python*/site-packages` → `venv`).
-# ⚠️ The overlay's `.work` sibling is deliberately NOT protected: the kernel needs
-# one beside the upper, resolve::overlay makes a fresh one at every start, and it
-# is free regen in the strict sense even when the upper beside it is not.
-retired_upper_entry() {  # box label name → 0 when a retired upper is called that
-  local box=$1 label=$2 name=$3 pair up
-  for pair in ${BOX_OVERLAY_UPPERS[$box]:-}; do
-    up=${pair%%:*}
-    # `if`, not `[[ … ]] &&`: a false test as the last command of a loop body is
-    # the status of the whole loop, and this script runs under `set -e`.
-    if [[ ${OVERLAY_UPPER_WAS[$up]:-} != "$label" ]]; then continue; fi
-    pair=${pair#*:}
-    if [[ ${pair%%/*} == "$name" ]]; then return 0; fi
-  done
-  return 1
-}
-
-# Is there anything in this box's program-cache dir that the clear would actually
-# remove? NOT dir_has_content: a root holding nothing but a retired venv upper has
-# plenty in it and nothing to clear, and asking about it would be the
-# consent-that-does-nothing this project forbids.
-stale_pcache() {  # box dir → 0 when the clear has something to do
-  local box=$1 d=$2 p
-  [[ -n $d ]] || return 1
-  d=$(fs_path "$d")
-  [[ -d $d ]] || return 1
-  for p in "$d"/* "$d"/.[!.]* "$d"/..?*; do
-    [[ -e $p || -L $p ]] || continue
-    if retired_upper_entry "$box" pcache "${p##*/}"; then continue; fi
-    return 0
-  done
-  return 1
-}
-
 # The same exclusion asked the other way round: does this directory HOLD a retired
 # upper? stale_pcache answers "is there anything left to clear"; this answers "is
 # there anything here I am forbidden to offer to delete", which is the question a
@@ -289,17 +200,6 @@ dir_has_content() {  # dir → 0 when it exists and holds anything at all
   [[ -d $d ]] || return 1
   for p in "$d"/* "$d"/.[!.]* "$d"/..?*; do
     [[ -e $p || -L $p ]] && return 0
-  done
-  return 1
-}
-
-# Does ANY box this run is about to configure have one? Asked at the path each
-# box would take by default, since this runs before the per-box path questions;
-# a box that is being KEPT is frozen and is not asked about here or anywhere.
-stale_any() {
-  local box
-  for box in ${CONFIGURE[@]+"${CONFIGURE[@]}"}; do
-    stale_pcache "$box" "$(path_default "$box" pcache)" && return 0
   done
   return 1
 }

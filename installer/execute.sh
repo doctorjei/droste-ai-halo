@@ -6,6 +6,11 @@
 # something slow is happening, so it stays a fixed, readable shape.
 
 # Underlined bright-white group header; the blank line above it is part of it.
+if test -n "${_tuish_execute_loaded:-}"; then return 0; fi
+_tuish_execute_loaded=1
+
+tuish_need ui contract
+
 exec_hdr() { printf '\n  %s%s%s\n' "$C_EXH" "$1" "$RESET"; }
 
 # One emitted file name, italic light gray.

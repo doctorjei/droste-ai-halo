@@ -7,11 +7,16 @@
 # layer's dependence on this program. So it sits beside the code that stores
 # what it produces (configure_box, immediately below), which is where a reader
 # looking for "where does the port come from" would look anyway.
+if test -n "${_tuish_emit_loaded:-}"; then return 0; fi
+_tuish_emit_loaded=1
+
+tuish_need ui contract existing cfg execute relocate paths
+
 ANS_PORT=""
 ask_port() {  # box default → ANS_PORT
   local box=$1 def=$2 other
   while :; do
-    ask_raw "Host port for ${BOX_NAME[$box]} $(dflt "$def"): "
+    ask_text "Host port for ${BOX_NAME[$box]}" "$def"
     [[ -z $ANS ]] && ANS=$def
     # 🚨 [[:digit:]], NOT [0-9], AND A LENGTH CAP AND 10#. All three are load-
     # bearing, and each one alone left a value that REACHED the arithmetic and

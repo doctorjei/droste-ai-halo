@@ -2,6 +2,11 @@
 # Was this box (re)configured this run, or merely KEPT? The ladder acts on both
 # — its create rung always replaces the container — but a KEPT box's SETTINGS
 # are never touched, and <box>.cfg is a settings file.
+if test -n "${_tuish_ladder_loaded:-}"; then return 0; fi
+_tuish_ladder_loaded=1
+
+tuish_need ui contract existing paths relocate emit execute pull
+
 is_configured() {  # box → 0 when it is in CONFIGURE
   local b
   for b in ${CONFIGURE[@]+"${CONFIGURE[@]}"}; do

@@ -1,4 +1,9 @@
 # ── Main flow ────────────────────────────────────────────────────────────────
+if test -n "${_tuish_main_loaded:-}"; then return 0; fi
+_tuish_main_loaded=1
+
+tuish_need ui interview emit report existing ladder preflight
+
 main() {
   init_input
   logo_header
@@ -75,5 +80,3 @@ main() {
   dashboard
   return 0
 }
-
-main

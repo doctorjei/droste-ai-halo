@@ -45,7 +45,10 @@
 #   DROSTE_SETUP_FSTYPE=<type>  force the filesystem probe result for every
 #                               data dir (e.g. ecryptfs) — exercises the
 #                               overlay-mitigation path without such a mount.
-set -euo pipefail
+if test -n "${_tuish_contract_loaded:-}"; then return 0; fi
+_tuish_contract_loaded=1
+
+tuish_need ui
 
 # ── What the display/prompt layer is told about US ───────────────────────────
 # The two values below are the ENTIRE input side of the layer described in the
@@ -70,17 +73,14 @@ UI_INPUT_VAR="DROSTE_SETUP_INPUT"
 # HOST MAY NEED TO OVERRIDE. `ensure_dir` asks "Create <path>?" and then makes
 # it — and under `--dry-run` this program must not. Calling dry::fs from inside
 # the layer was the obvious fix and is FORBIDDEN by the layer's own rule 2 ("the
-# layer never calls back out"), which check-installer-layering.sh enforces.
+# layer never calls back out").
 # ⭐ SO IT GOES THROUGH THE SEAM THE LAYER ALREADY HAS, rather than through a
 # hole cut in it: a NAME the host sets, called indirectly, exactly as
 # UI_INPUT_VAR already is. A different host sets it to something that plainly
 # runs `mkdir -p` and the layer lifts out unchanged — which is the whole promise
 # these two lines exist to keep.
 # ⚠️ ADDING A THIRD INPUT IS A REAL COST and is not to be done casually: every
-# entry here is a promise the next host has to keep. It is also the only edit
-# check-installer-layering.sh's own header says a maintainer should ever make to
-# it (its UI_INPUTS list), so the two files move together — if you add a fourth,
-# add it there in the same commit or the layer check goes red.
+# entry here is a promise the next host has to keep.
 UI_MKDIR="ui_mkdir"
 # ── UI_DIR_EXISTS — the layer's FOURTH declared input (s84) ──────────────────
 # 🚨 THE LAYER ALSO ASKS WHETHER A DIRECTORY IS THERE, AND UNDER `--dry-run` THE
@@ -98,9 +98,7 @@ UI_MKDIR="ui_mkdir"
 # UI_MKDIR's reason: the SPELLED path is what a model is keyed on (the path
 # spelling contract forbids storing the resolved one), the RESOLVED path is what
 # the kernel is asked about.
-# ⚠️ A FOURTH INPUT IS A FOURTH PROMISE THE NEXT HOST HAS TO KEEP — and it must
-# be added to check-installer-layering.sh's UI_INPUTS in the same commit, or the
-# layer check goes red naming it.
+# ⚠️ A FOURTH INPUT IS A FOURTH PROMISE THE NEXT HOST HAS TO KEEP.
 UI_DIR_EXISTS="ui_dir_exists"
 
 # ── The factory roots: XDG, and the one override ─────────────────────────────
@@ -511,10 +509,10 @@ IMAGE_PREFIX="ghcr.io/doctorjei/droste-"   # + <box> + "-halo:" + tag
 # settings, no retired names, no default that changes behavior. Ordinary semver,
 # but here it is load-bearing because the pin enforces it.
 #
-# ⚠️ `latest` IS THE HONEST ANSWER FOR AN UNRELEASED ASSEMBLY, and it is what
+# ⚠️ `latest` IS THE HONEST ANSWER FOR AN UNRELEASED BUILD, and it is what
 # keeps working from a checkout unchanged. A release substitutes the real line.
 # ⚠️ A NAMED CONSTANT, not an expression over DROSTE_VERSION. They move together
-# today and a pre-release deliberately breaks that (see the assembler): a tagged
+# today and a pre-release deliberately breaks that (see build-droste-setup.sh): a tagged
 # rc pins its EXACT tag, because `release.yml` leaves the moving `X.Y` alias on
 # the last stable, so an rc pinning `0.7` would install a DIFFERENT build than
 # the one it was published beside — or nothing at all.
@@ -531,7 +529,7 @@ IMAGE_SUFFIX="-halo:$DROSTE_IMAGE_TAG"
 #
 # 🚨 `dev` IS THE HONEST ANSWER OUTSIDE A RELEASE, AND THE DEFAULT MUST STAY ONE.
 # Never stamp a version we do not have. `release.yml` hands the real one to
-# scripts/assemble-droste-setup.sh, which substitutes this line; a plain assembly
+# scripts/build-droste-setup.sh, which substitutes this line; a plain build
 # leaves it alone. ⚠️ That is also what keeps `lint-shell.yml`'s "two assemblies
 # are byte-identical" gate green — the version may not come from the clock, the
 # environment or a git describe, because all three would break it, and breaking

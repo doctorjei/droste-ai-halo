@@ -430,7 +430,7 @@ Everything the boxes fetch on their own lands in one of those two.
 
 ## Host Tools
 
-Three helpers come with droste — `droste-setup.sh`, which is assembled from
+Three helpers come with droste — `droste-setup.sh`, which is bundled from
 `installer/` and published as a release asset rather than checked in, and the
 two adopt tools invoked from `scripts/`. They run on the **host** (plain bash /
 python3, stdlib only — no container, no pip installs) and feed the mount

@@ -2,6 +2,11 @@
 # The delimiter is UNQUOTED so the typography atoms below expand; the block has
 # no other $, backtick or escaped character, so nothing else expands with them
 # (its \t / \n / \r are literal two-character spellings, not escapes).
+if test -n "${_tuish_ui_loaded:-}"; then return 0; fi
+_tuish_ui_loaded=1
+
+tuish_need form
+
 usage() {
   cat <<EOF
 Usage: droste-setup.sh [OPTIONS] [BOX ...]
@@ -75,9 +80,8 @@ EOF
 # a box name because the box name happened to be in scope. Nobody would notice
 # the day it happened.
 #
-# So it is checked rather than trusted: ~/canon/notebook/scripts/
-# installer-layering.sh asserts all three and is meant to run in CI once this
-# file has a job to run in.
+# The check that once asserted all three is retired — the drawing is now shmenu,
+# a separate toolkit, so the lift the rules existed to preserve has happened.
 #
 # TWO THINGS THE RULE DOES NOT COVER, named here so nobody has to discover
 # them and conclude the rule is a fiction. The layer's top-level code — the
@@ -95,317 +99,6 @@ EOF
 # something a stranger could program against is a much larger one, and is not
 # what these three rules buy. They buy the option.
 
-# ── Output / display helpers ─────────────────────────────────────────────────
-# The mode is settled BEFORE the option loop proper, because usage() and the
-# unknown-option error are themselves output: they have to be able to print
-# through the atoms below. So --ascii is read from argv in a pass of its own,
-# and the loop that consumes the arguments runs after the atoms exist.
-# TWO AXES, DETECTED FIRST AND THEN OVERRIDDEN BY AN EXPLICIT FLAG.
-#   GLYPH_ASCII 1 = the ASCII drawing, 0 = the unicode one
-#   ANSI        1 = escape sequences allowed (color, erase, line editing)
-# ⚠️ ESCAPES IS NOT THE SAME QUESTION AS "CAN WE REDRAW". Redrawing needs only \r,
-# which is not an escape -- see REPAINT below, which is derived rather than chosen.
-# ⭐ SPLITTING THEM FIXES A REAL LOSS: a terminal in a non-UTF-8 locale used to
-# forfeit COLOR as well, because one flag carried both. A locale says what BYTES
-# render, not whether SGR works, so it now moves the glyph axis alone. TERM=dumb
-# still drops both -- that terminal has neither.
-# ── THE RENDERING CASCADE: five choices, each defaulting from the one above ──
-# 🚨 A CASCADE, NOT FIVE INDEPENDENT SWITCHES (Jei, s66). The two populations want
-# opposite things -- "for piping, minimal text and simple parsing should be the
-# default; for the user, it is the visualization" -- so naming ONE flag should pull
-# a coherent set with it. A user only names a flag where they depart from the norm
-# at that step, and most never name one at all.
-#
-#   1 --tty / --piped        the sink
-#   2 --repaint / --no-repaint  may a line be redrawn in place (i.e. may \r appear)
-#   3 (presentation)         full / simple -- COMPUTED BUT NOT YET EXPOSED
-#   4 --unicode / --ascii    charset
-#   5 --ansi / --no-ansi     escape sequences
-#
-# ⇒ piped with no flags is  --piped --no-repaint --simple --ascii --no-ansi
-# ⇒ a TTY with no flags is  --tty --repaint --full --unicode --ansi
-#
-# 🚨 AN EXPLICIT FLAG IS HONORED 100%, WHATEVER THE SINK IS. Detection chooses the
-# default at level 1 and nothing more; --ascii means ASCII in a pipe and on a
-# terminal alike. ⚠️ DEFAULTS FLOW DOWNWARD ONLY -- naming a lower flag never
-# re-decides a higher one, which is what keeps the sequence a sequence.
-SINK="" REPAINT="" PRESENT="" GLYPH="" ANSI=""
-for arg in "$@"; do case "$arg" in
-  --tty)         SINK="tty" ;;
-  --piped)       SINK="piped" ;;
-  --repaint)     REPAINT=1 ;;
-  --no-repaint)  REPAINT=0 ;;
-  --full)        PRESENT="full" ;;
-  --simple)      PRESENT="simple" ;;
-  --unicode)     GLYPH="unicode" ;;
-  --ascii)       GLYPH="ascii" ;;
-  --ansi)        ANSI=1 ;;
-  --no-ansi)     ANSI=0 ;;
-esac; done
-
-# What the user actually NAMED, captured before any default fills a blank in.
-# ⭐ This is what lets TERM and the locale refine a DEFAULT without ever
-# overriding a flag: they only write where the user was silent.
-GLYPH_NAMED=$GLYPH ANSI_NAMED=$ANSI
-
-# TERM and the locale are detection, so they touch defaults only, and they run
-# BEFORE the cascade so that a charset they choose still feeds level 5.
-# ⭐ A locale says which BYTES render, not whether SGR works, so it moves the
-# charset alone and leaves color be. TERM=dumb has neither.
-case "${TERM:-dumb}" in
-  dumb|unknown)
-    [[ -z $GLYPH_NAMED ]] && GLYPH="ascii"
-    [[ -z $ANSI_NAMED  ]] && ANSI=0 ;;
-esac
-case "${LC_ALL:-${LC_CTYPE:-${LANG:-}}}" in
-  *[Uu][Tt][Ff]*8*|*[Uu][Tt][Ff]*) : ;;
-  *) [[ -z $GLYPH_NAMED ]] && GLYPH="ascii" ;;
-esac
-
-# The cascade itself. Each line fires only where nothing has decided yet.
-if [[ -z $SINK    ]]; then if [[ -t 1 ]];              then SINK="tty";      else SINK="piped";     fi; fi
-if [[ -z $REPAINT ]]; then if [[ $SINK == tty ]];      then REPAINT=1;     else REPAINT=0;      fi; fi
-if [[ -z $PRESENT ]]; then if [[ $REPAINT -eq 1 ]];    then PRESENT="full";  else PRESENT="simple"; fi; fi
-if [[ -z $GLYPH   ]]; then if [[ $PRESENT == full ]];  then GLYPH="unicode"; else GLYPH="ascii";    fi; fi
-if [[ -z $ANSI    ]]; then if [[ $GLYPH == unicode ]]; then ANSI=1;        else ANSI=0;         fi; fi
-
-# Derived, not chosen: the charset flag the atom blocks below read.
-GLYPH_ASCII=0; [[ $GLYPH == ascii ]] && GLYPH_ASCII=1
-# ⭐ LEVEL 3 IS LAYOUT, NOT CHARSET OR COLOR, and the three are independent: a
-# --simple --ansi run is legal and gets the plain shapes IN COLOR, because an
-# explicit flag is honored 100%. Simple replaces the DRAWING (rules, borders,
-# bars) with plain markers; it never decides what bytes or escapes may be used.
-SIMPLE=0; [[ $PRESENT == simple ]] && SIMPLE=1
-# \r is permitted exactly when repainting is. Level 2 IS this permission.
-ALLOW_CR=$REPAINT
-
-# ── GLYPH AXIS: which characters the drawing is made of ─────────────────────
-# 🚨 TWO INDEPENDENT AXES SINCE s66, WHERE THERE USED TO BE ONE FLAG. `--ascii`
-# collapsed charset and escapes together, so a terminal that could not render
-# unicode also lost every color -- and there was no way to ask for the ASCII
-# drawing WITH color. Splitting them costs one extra variable and buys the two
-# middle modes. ⚠️ THE BLANKING PASS BELOW IS WHAT KEEPS THEM INDEPENDENT: this
-# branch sets glyphs ONLY, and never touches a color atom.
-if [[ $GLYPH_ASCII -eq 1 ]]; then
-  DIVCH="-"
-  # Prose typography, transliterated at the mode boundary so the sentences
-  # themselves are written once: em-dash -> "--", ellipsis -> "...". ELL has no
-  # caller at the moment (its last one was a preflight hint the marker rework
-  # retired) and is kept anyway: it is one of exactly two atoms standing between
-  # a typed "…" and a broken --ascii byte contract, and it costs one assignment.
-  # shellcheck disable=SC2034
-  EMD="--" ELL="..."
-  BAR_F="#" BAR_E="-"
-  # Dashboard state cell — ONE glyph triplet serves all three of On/BoxSv/HostSv.
-  # The ASCII glyph already carries its own brackets, so the Legend adds none
-  # (GB_L/GB_R empty). Jei's rev-2 spelling is [Y]/[N]/[?] (it supersedes the
-  # earlier [+]/[-]/[?], and only here — no other ASCII fallback changed).
-  GS_YES="[Y]" GS_NO="[N]" GS_NA="[?]" W_STATE=3 GB_L="" GB_R=""
-  BULLET="-" ARROW_G=" ---> " ARROW_M="-->"
-  # The three status markers: ok / caution / blocker. They open every preflight
-  # row, and the caution sign is also the one marker a QUESTION wears (the
-  # stale-cache offer). ASCII keeps the transcript's long-standing [ok]/[!!]
-  # pair, so CAUT and BAD deliberately COLLAPSE onto [!!] here: this palette has
-  # never spelled a third state, and inventing one ([XX]) would change rows the
-  # ASCII transcript has drawn the same way since the rework.
-  MK_OK="[ok]" MK_CAUT="[!!]" MK_BAD="[!!]"
-  # Hint indent = 2 (row indent) + 4 (marker width) + 1 (the space after it), so a
-  # follow-on line starts under its parent row's TEXT rather than under the marker.
-  PF_IND="       "
-  BOXTL="." BOXTR="." BOXBL="'" BOXBR="'" BOXH="-" BOXV="|"
-  # The two banner weights collapse onto the same ASCII drawing in --ascii.
-  BANTL="." BANTR="." BANBL="'" BANBR="'" BANH="-" BANV="|"
-  BANTL2="." BANTR2="." BANBL2="'" BANBR2="'" BANH2="-" BANV2="|"
-else
-  DIVCH="─"
-  # shellcheck disable=SC2034   # ELL: see the ASCII twin above
-  EMD="—" ELL="…"
-  BAR_F="▓" BAR_E="░"
-  # Dashboard state cell — ONE glyph triplet serves all three of On/BoxSv/HostSv.
-  # ⚫ covers NA *and* unknown, so there is no separate "unknown" glyph. The
-  # Legend wraps the emoji in its own brackets (GB_L/GB_R).
-  GS_YES=$'\U1F7E2' GS_NO=$'\U1F6D1' GS_NA=$'⚫' W_STATE=2 GB_L="[" GB_R="]"
-  BULLET="·" ARROW_G=" 🭹🭹🭹⮞ " ARROW_M="🭹🭹⮞"
-  # The three status markers — ✅ ok / 🔶 something to decide about / 🚨 blocker.
-  # BORN-EMOJI ONLY (U+2705, U+1F536, U+1F6A8): each is Emoji_Presentation by
-  # default, so it is two columns wide with no VS16 promotion in sight — a
-  # VS16-promoted glyph (⚠️ and its class) is what breaks the width math. They
-  # bring their own color, so nothing is painted onto them; the row's color
-  # opens AFTER the marker.
-  MK_OK=$'\U2705' MK_CAUT=$'\U1F536' MK_BAD=$'\U1F6A8'
-  # Same arithmetic, different marker width: these are BORN-emoji and occupy exactly
-  # two display columns, so 2 + 2 + 1 = 5.
-  PF_IND="     "
-  BOXTL="┌" BOXTR="┐" BOXBL="└" BOXBR="┘" BOXH="─" BOXV="│"
-  # Banners come in two weights: DOUBLE for the one installer title, HEAVY for
-  # the per-box titles. The light set above is the summary box's.
-  BANTL="╔" BANTR="╗" BANBL="╚" BANBR="╝" BANH="═" BANV="║"
-  BANTL2="┏" BANTR2="┓" BANBL2="┗" BANBR2="┛" BANH2="━" BANV2="┃"
-fi
-
-# ── COLOR ATOMS: always given their real values ─────────────────────────────
-# They are charset-independent -- an SGR sequence is the same bytes whichever
-# drawing it wraps -- so they are set unconditionally and REMOVED afterwards if
-# escapes are off. Setting them here and blanking there is what lets
-# --ansi-ascii exist at all.
-  RESET=$'\e[0m'
-  C_FRAME=$'\e[0;94m'   # box-drawing frames + section rules
-  C_TITLE=$'\e[1;96m'   # installer title (top banner only)
-  C_BTITLE=$'\e[0;96m'  # per-box banner title
-  C_LABEL=$'\e[0;97m'   # section label inside the rule
-  C_LABEL2=$'\e[1;97m'  # section label, intro variant (Preflight, Resource Path)
-  C_SUB=$'\e[4;97m'     # underlined subtitle / table header
-  C_SUB2=$'\e[4;37m'    # underlined subtitle, intro variant (Resource Path)
-  C_TEXT=$'\e[0;37m'    # body + prompt text
-  C_BRK=$'\e[0;32m'     # option-list brackets, default row
-  # Preflight row text, one shade per marker: green behind ✅, red behind 🚨,
-  # yellow behind 🔶. The marker itself is never painted (it is emoji), so each
-  # of these opens the row AFTER the glyph and runs to the reset. C_OK is the
-  # bright green of the pull section's [OK] tag, which is a different animal
-  # from a preflight row and keeps its own bracketed drawing.
-  C_OKB=$'\e[0;32m' C_OK=$'\e[0;92m'                      # preflight ✅ row
-  C_BADB=$'\e[0;31m'                                      # preflight 🚨 row
-  # Reset-prefixed like every other entry so no shade inherits a neighbor's
-  # weight; also worn by the one QUESTION that carries the caution sign.
-  C_NOTB=$'\e[0;33m'                                      # preflight 🔶 row
-  # The one WARNING that rides under an option list: bold italic yellow (Jei's
-  # markup). Reset-prefixed like the rest, or it would inherit the weight of
-  # whatever drew last.
-  C_WARNI=$'\e[0;1;3;33m'
-  C_TBRK=$'\e[0;34m' C_TIDX=$'\e[0;94m'  # table [N] + option-list, other rows
-  C_ARROW=$'\e[1;91m'   # sub-notice `-> arrow
-  C_SUBJ=$'\e[1;97m'    # sub-notice subject
-  C_HDR=$'\e[1;4;97m'   # dashboard section titles + column headers
-  C_SVC=$'\e[3;37m'     # dashboard service name, and inline asides
-  C_PORT=$'\e[1;93m'    # dashboard host port
-  C_STAR=$'\e[1;3;97m'  # the *ComfyUI footnote
-  C_EXE=$'\e[0;33m'     # a command's executable   (podman, distrobox)
-  C_CMD=$'\e[0;95m'     # its verb                 (enter, start, assemble create)
-  C_TGT=$'\e[0;92m'     # its target               (paths, container names)
-  C_PH=$'\e[0;94m'      # the <box> placeholder inside a target
-  C_EXH=$'\e[1;4;97m'   # Executing-section headers (same SGR as C_HDR)
-  C_FILE=$'\e[3;37m'    # emitted file names + the closing "Wrote NOTES.md."
-  C_ERR=$'\e[1;91m'     # the [ERROR] tag of a failed pull/create status line
-  # The word "stop" inside the Shortcuts parenthetical — the one word in it the
-  # reader has to TYPE. Its own entry rather than a borrowed one: C_ERR and
-  # C_ARROW are the same bold red but mean "this failed" / "aside follows"
-  # everywhere else. Deliberately NOT italic: 3;37 renders bold-bright on Jei's
-  # terminal, which is why the parenthetical is colored instead of slanted.
-  C_STOPW=$'\e[1;91m'   # ...and its tail, italic gray. Reset-prefixed on purpose:
-  C_STOPT=$'\e[0;3;37m'  # it follows the bold red above and must not inherit it.
-  # Answer PROMPTS (the "<text> [options] {:|?} " line). Deliberately a
-  # different bracket color from the option LISTS above them: in a prompt the
-  # bracket is punctuation around the choice, in a list it indexes the row.
-  C_PBRK=$'\e[1;97m'    # prompt [ ]
-  C_PDEF=$'\e[1;92m'    # prompt default option / default value
-  C_PALT=$'\e[1;94m'    # prompt non-default option
-  C_IN=$'\e[1;93m'      # what the user types
-  # Option LIST rows: the bracket keeps the dark shade, the whole row text takes
-  # the bright one (default = green, everything else = blue).
-  C_OPTD=$'\e[1;92m' C_OPTN=$'\e[1;94m'
-  C_CTR=$'\e[0;33m'     # box table: Container column
-  C_SVCN=$'\e[1;95m'    # box table: Service column
-  # Per-box summary box: C_SGRP = its "* Paths" / "* Server" group headers,
-  # C_SHDR = the "+ Data Path:" row labels (body-text gray — the label says what
-  # the row is, the VALUE is what the eye is looking for).
-  C_SBOX=$'\e[0;36m' C_SBUL=$'\e[1;92m' C_SHDR=$'\e[0;37m' C_SVAL=$'\e[1;96m'
-  C_SGRP=$'\e[1;4;94m'
-  C_MOPT=$'\e[1;92m'    # mitigation line: the option applied (fuse/copy/ignore)
-  C_MCAT=$'\e[1;94m'    # mitigation line: the path categories it applies to
-  # Quit notice + the detected-configurations listing + inline path emphasis.
-  # LEAK-PRONE BY CONSTRUCTION (fixed): "3;37" adds italic and sets the
-  # foreground but clears NO weight, so re-entering it after a bold fragment on
-  # the same line inherits the bold. This one re-enters twice (after "exit" and
-  # after "quit"), hence the explicit leading reset. Its siblings C_SVC / C_FILE
-  # are the same shape but only ever open a line or follow a RESET, so they are
-  # left exactly as they are.
-  C_QTXT=$'\e[0;3;37m'  # quit notice body (light gray italic)
-  C_QEXIT=$'\e[1;93m'   # the word "exit" in the quit notice
-  C_QKEY=$'\e[1;92m'    # the word "quit" (what the user actually types)
-  C_DETH=$'\e[1;3;4;95m'  # "Previous box setup configurations detected:"
-  C_DETN=$'\e[0;33m'    # box names in the detected-configurations listing
-  C_SELP=$'\e[1;3;95m'  # "Select the boxes you wish to edit, modify, or rebuild."
-  C_PATHB=$'\e[1;94m'   # inline emphasis, bold bright blue (paths / keywords)
-  C_PATHG=$'\e[1;92m'   # inline emphasis, bold bright green (paths)
-  # The three fragments Jei marked up BY NAME in his s41 move-flow examples
-  # (droste-s41-move-{with,without}-base-files.txt). Each is derived from a
-  # weight that already exists in this palette rather than invented, and each is
-  # reset-prefixed — they open INSIDE a prompt line, after other painted
-  # fragments, so without the leading 0; they would inherit whatever ran last.
-  #   C_EMLBL  "<label> path", the subject of the course-of-action question:
-  #            "bold, italic, bright purple". Bright purple is 95, the shade
-  #            C_SELP/C_DETH already use for a line addressed AT the reader.
-  #   C_EMBOX  "all boxes", in both batch questions: "bold, italic, dark
-  #            yellow" — the same three attributes as C_WARNI (0;1;3;33), which
-  #            is the *Warning: line rendered directly above it.
-  #   C_EMPTH  "all data paths": "bold, italic" with no color named, so it
-  #            keeps body text's own gray (C_TEXT is 0;37) and adds 1;3.
-  C_EMLBL=$'\e[0;1;3;95m'
-  C_EMBOX=$'\e[0;1;3;33m'
-  C_EMPTH=$'\e[0;1;3;37m'
-  # Repaint plumbing for the pull progress bar: carriage return + erase-to-EOL
-  # (the bar can be wider than the status line that replaces it).
-  CR=$'\r' EL=$'\e[K'
-  # The emoji glyphs bring their own color, so the state cell resets to bare.
-  C_GLYPH=$RESET
-
-# ── ANSI AXIS: no escape sequences at all ───────────────────────────────────
-# 🚨 DERIVED, NEVER A HAND-WRITTEN LIST. `${!C_@}` asks bash for every name that
-# begins C_, so an atom added above is blanked here without anyone remembering
-# to add it -- the failure this replaces is a new color that survives --ascii
-# and breaks the byte contract, which no test would catch until a transcript
-# moved.
-# 🚨 ONLY ESCAPE SEQUENCES ARE GATED (Jei, s66): "if you are just emitting a
-# standard \r or \r\n or whatever, emit that, as is. All terminals should handle
-# \r and \n correctly. IFF you want something that's only relevant in ANSI mode,
-# use an escape sequence."
-# ⇒ EL is $'\e[K' (Erase in Line), an escape, and is dropped. CR is a bare $'\r',
-# a control character every terminal handles and one the --ascii contract names
-# explicitly beside tab and linefeed -- SO IT KEEPS ITS VALUE IN EVERY MODE.
-# ⚠️ THAT IS WHY THE REPAINT PREDICATE MOVED. execute.sh used to ask `[[ -n $CR ]]`
-# to decide whether it could repaint, which was only ever true because --ascii
-# blanked CR too. It asks $ANSI now. Testing the CHARACTER would take the repaint
-# path with $EL empty -- back to column 0, overwrite, never erase -- and a short
-# line would leave the tail of a longer one behind it.
-if [[ $ANSI -eq 0 ]]; then
-  for _atom in ${!C_@}; do printf -v "$_atom" %s ""; done
-  unset _atom
-  RESET="" EL=""
-fi
-# 🚨 AND THE CHARACTER ITSELF GOES WHEN THE RUNG FORBIDS IT. Gating every call
-# site is what SHOULD keep \r out of a capture; blanking the atom is what keeps a
-# missed call site from putting it there anyway. Belt and braces, deliberately:
-# one stray emission is an unreadable transcript nobody notices until they read it.
-if [[ $ALLOW_CR -eq 0 ]]; then
-  CR=""
-fi
-
-# The options themselves. --ascii was already read above; it is matched again
-# here only so it does not fall through to the box list.
-ARG_BOXES=()
-# ⚠️ ASSIGNED HERE AND NOWHERE ELSE, AND THAT IS A LAYERING CONSTRAINT RATHER
-# than a preference. check-installer-layering.sh derives its forbidden set as
-# "every SHOUTING-CASE name the program assigns OUTSIDE this layer", so a flag
-# assigned in dryrun.sh would become a name this loop may not touch. Written
-# here and read below is the allowed direction — the same shape, and the same
-# admitted wart, as ARG_BOXES directly above.
-ARG_DRY_RUN=0
-for arg in "$@"; do
-  case "$arg" in
-    # Already consumed by the mode pass above; accepted here so they are not
-    # reported as unknown options.
-    # Consumed by the cascade above; accepted here so they are not reported
-    # as unknown options.
-    --tty|--piped|--repaint|--no-repaint) ;;
-    --full|--simple) ;;
-    --unicode|--ascii|--ansi|--no-ansi) ;;
-    --dry-run) ARG_DRY_RUN=1 ;;
-    -h|--help) usage; exit 0 ;;
-    -*) printf '%s: unknown option: %s\n' "$UI_PROG" "$arg" >&2; usage >&2; exit 2 ;;
-    *) ARG_BOXES+=("$arg") ;;
-  esac
-done
-
 say()  { printf '%s\n' "$*"; }
 warn() { printf 'WARNING: %s\n' "$*" | fold -s -w "$(disp_width)"; }
 die()  { printf '%s: %s\n' "$UI_PROG" "$*" >&2; exit 1; }
@@ -414,30 +107,14 @@ wrap() { printf '%s\n' "$*" | fold -s -w "$(disp_width)"; }
 section() {   # ── Name ──────... divider, 78 cols.  name [intro]
   # "intro" = the opening sections (Preflight, Resource Path), which Jei drew
   # with a bolder label than the rest.
-  # 78 is the drawn width; on a narrower terminal the rule clamps to the screen
-  # rather than wrapping onto a second line of stray divider characters.
-  local name=$1 style=${2:-} line fill i n w lcol=$C_LABEL
-  [[ $style == intro ]] && lcol=$C_LABEL2
-  # A drawn rule IS the divider in full; in simple the markers carry it, so the
-  # rule is not shortened, it is gone. The blank line stays: it is the spacing
-  # between sections, which both presentations need.
-  if [[ $SIMPLE -eq 1 ]]; then
-    printf '\n%s**%s**%s\n' "$lcol" "$name" "$RESET"
-    return 0
-  fi
-  w=$(disp_width)
-  n=$(( w - ${#name} - 5 ))
-  [[ $n -lt 1 ]] && n=1
-  fill=""
-  # shellcheck disable=SC2324  # string append of the divider char, not math
-  for (( i = 0; i < n; i = i + 1 )); do fill+=$DIVCH; done
-  printf '\n%s%s %s%s%s %s%s%s\n' \
-    "$C_FRAME" "$DIVCH$DIVCH" "$lcol" "$name" "$C_FRAME" "$fill" "$DIVCH" "$RESET"
+  # The rule is drawn to disp_width (78 by design, clamped on a narrow
+  # terminal); TUISH_FORM_WIDTH is set from it once, below.
+  tuish_section "$1" "${2:-}"
 }
 
 # One combined SGR ("1;4;97") rather than color-then-attributes: three separate
 # codes render identically but cost three sequences instead of one.
-hdr() { printf '%s%s%s\n' "$C_HDR" "$1" "$RESET"; }
+hdr() { tuish_hdr "$1"; }
 
 # One selectable menu option row: "  [x]rest<pad>tail". The option that is the
 # CURRENT DEFAULT wears the green [default] colors; every other option wears
@@ -478,31 +155,14 @@ isdef() { [[ $1 == "${2:0:1}" ]] && printf 1 || printf 0; }
 # prompt, '?' a yes/no one — and the prompt text itself never ends in '?'.
 # y/n options are always listed y-first with the DEFAULT capitalised.
 #
-# A colored "[default]" bracket for value prompts (white [ ], green value).
-dflt() { printf '%s[%s%s%s]%s' "$C_PBRK" "$C_PDEF" "$1" "$C_PBRK" "$C_TEXT"; }
-
-# The multi-option cluster "[d/s/B]" of a choice prompt, painted per option:
-# the DEFAULT (the capital letter, matched case-insensitively against $2) green,
-# every other option blue, the separators and the closing punctuation body text.
-# $1 = slash-separated options in DISPLAY order, $2 = the default option.
-hint() {   # "d/s/B" default
-  local opts=$1 def=$2 tok first=1 out=""
-  local IFS=/
-  for tok in $opts; do
-    [[ $first -eq 1 ]] || out+="$C_TEXT/"
-    first=0
-    if [[ ${tok,,} == "${def,,}" ]]; then out+="$C_PDEF$tok"; else out+="$C_PALT$tok"; fi
-  done
-  printf '%s[%s%s]%s' "$C_PBRK" "$out" "$C_PBRK" "$C_TEXT"
-}
-
-# The y/n cluster: always [y/N] order, the default capitalised.
-hint_yn() {   # Y|N
-  if [[ $1 == Y ]]; then hint "Y/n" Y; else hint "y/N" N; fi
-}
+# The cluster itself is shmenu's (prompt.sh); these wrappers only translate
+# droste's argument shapes into its OPTIONS/DEFAULT_ENTRY pair.
 
 # Indented red `-> sub-notice (secondary information about the answer above),
-# set off from the next prompt by a blank line.
+# set off from the next prompt by a blank line. Drawn here rather than by
+# form.sh's tuish_subnote: droste's row puts three spaces before the arrow
+# (two indent + one separator), and that byte has been in the transcript since
+# the rework.
 subnote() { printf '  %s `-> %s%s%s\n\n' "$C_ARROW" "$C_TEXT" "$1" "$RESET"; }
 
 # Preflight rows, one marker each — ✅ this is fine / 🔶 a possible blocker, or
@@ -511,13 +171,11 @@ subnote() { printf '  %s `-> %s%s%s\n\n' "$C_ARROW" "$C_TEXT" "$1" "$RESET"; }
 # the run (pf_session); the markers say which rows the reader must act on
 # without making the run stop to say it.
 #
-# Layout, byte for byte: two spaces, the marker (two columns — born-emoji, see
-# the palette), the row color, ONE space, the text, reset. The color opens
-# after the glyph so nothing repaints the emoji, and the space lives inside it
-# so the row ends in exactly one reset.
-pf_ok()   { printf '  %s%s %s%s\n' "$MK_OK"   "$C_OKB"  "$1" "$RESET"; }
-pf_bad()  { printf '  %s%s %s%s\n' "$MK_BAD"  "$C_BADB" "$1" "$RESET"; }
-pf_note() { printf '  %s%s %s%s\n' "$MK_CAUT" "$C_NOTB" "$1" "$RESET"; }
+# The rows are shmenu's (form.sh): same two-space indent, same backend markers,
+# same text-role shading; pf_note is the caution row.
+pf_ok()   { tuish_status_ok "$1"; }
+pf_bad()  { tuish_status_bad "$1"; }
+pf_note() { tuish_status_note "$1"; }
 
 # Follow-on detail under a preflight row — body-text gray, with any command emph()'d
 # inside the string.
@@ -527,50 +185,17 @@ pf_note() { printf '  %s%s %s%s\n' "$MK_CAUT" "$C_NOTB" "$1" "$RESET"; }
 # THREE left in --ascii (the ASCII markers are `[ok]`/`[!!]`, four columns wide, while
 # the emoji are two). PF_IND is set beside the markers themselves, which is the only
 # place that knows how wide they are.
-pf_hint() { printf '%s%s%s%s\n' "$PF_IND" "$C_TEXT" "$1" "$RESET"; }
+pf_hint() { tuish_status_hint "$1"; }
 
 # A titled box drawn with the banner glyphs (ASCII in --ascii mode).
-# banner text [bold]  — titles are all-ASCII so byte length == display width.
+# banner text [bold] [min-inner-width]  — titles are all-ASCII.
 # Two weights: the ONE installer title is DOUBLE-ruled, each per-box title HEAVY.
-BANNER_W=0                       # outer width of the last banner drawn
+# BANNER_W (shmenu's TUISH_BANNER_W) is the outer width of the last banner drawn;
+# emit.sh's summary box reads it to match its width to the banner above it.
+BANNER_W=0
 banner() {   # text [bold] [min-inner-width]
-  local text=$1 bold=${2:-} minw=${3:-0} n i fill top mid bot tcol pad
-  local tl=$BANTL tr=$BANTR bl=$BANBL br=$BANBR h=$BANH v=$BANV
-  n=$(( ${#text} + 2 ))          # text plus one space of padding each side
-  # A caller that knows what will be drawn UNDER the banner (a per-box summary
-  # box) hands its width in, and the banner grows to it: the title stays where
-  # it is and the extra columns are added on the right, inside the frame.
-  [[ $minw -gt $n ]] && n=$minw
-  # "bold" marks the per-box banners; the top installer banner is the title one.
-  if [[ $bold == bold ]]; then
-    tcol=$C_BTITLE
-    tl=$BANTL2 tr=$BANTR2 bl=$BANBL2 br=$BANBR2 h=$BANH2 v=$BANV2
-  else
-    tcol=$C_TITLE
-  fi
-  # ⚠️ SET BEFORE THE SIMPLE RETURN, NOT AFTER IT. emit.sh's summary box reads
-  # BANNER_W to match its width to the banner above it; leaving it stale here
-  # would size a box from whatever the PREVIOUS box's title happened to be.
-  BANNER_W=$(( n + 2 ))
-  # A banner is a box whose contents are its own header, so simple renders it as
-  # the header alone.
-  if [[ $SIMPLE -eq 1 ]]; then
-    printf '\n  %s_%s_%s\n' "$tcol" "$text" "$RESET"
-    return 0
-  fi
-  fill=""
-  for (( i = 0; i < n; i = i + 1 )); do fill+=$h; done
-  top="$tl$fill$tr"
-  bot="$bl$fill$br"
-  # The padding after the title is FRAME-colored (it is frame, not title), and
-  # it is one space in the ordinary case — the same line the banner always drew.
-  printf -v pad '%*s' "$(( n - ${#text} - 1 ))" ''
-  mid="$v $tcol$text$C_FRAME$pad$v"
-  printf '\n'
-  # Wrap each line separately so it renders even when RESET is empty (--ascii).
-  printf '  %s%s%s\n' "$C_FRAME" "$top" "$RESET"
-  printf '  %s%s%s\n' "$C_FRAME" "$mid" "$RESET"
-  printf '  %s%s%s\n' "$C_FRAME" "$bot" "$RESET"
+  tuish_banner "$1" "${2:-}" "${3:-0}"
+  BANNER_W=$TUISH_BANNER_W
 }
 
 # Jei's colored droste mark, the same art the in-box toolbox banners draw
@@ -663,27 +288,19 @@ emphc() { printf '%s%s%s' "$1" "$2" "$C_TEXT"; }
 # Underlined subtitle printed under a section divider (blank line, then indent).
 # "intro" = the Resource Path subtitle, drawn a shade dimmer in the mockup.
 sub() {   # text [intro]
-  local scol=$C_SUB
-  [[ ${2:-} == intro ]] && scol=$C_SUB2
-  printf '\n  %s%s%s\n' "$scol" "$1" "$RESET"
+  tuish_sub "$1" "${2:-}"
 }
 
 # A SUBHEADER inside a section — bold, bright white, underlined (the heavier
 # cousin of sub()). It groups a run of questions that share a subject:
 # "Networking" / "Storage Paths" in General Setup, "Networking" / "<Box> Paths"
 # in a per-box Box Settings section.
-subhdr() {   # text
-  printf '\n  %s%s%s\n' "$C_HDR" "$1" "$RESET"
-}
+subhdr() { tuish_subhdr "$1"; }
 
 # An EXPLAINER above a run of prompts: sub()'s placement (blank line, indent
-# two) in the quit notice's voice — light gray italic, the shade this installer
-# uses for a sentence that explains rather than titles. A subtitle names the
-# block it opens; this one tells the reader what the block is going to ask for,
-# so it is deliberately NOT the underlined subtitle style (Jei's mock).
-explain() {   # text
-  printf '\n  %s%s%s\n' "$C_QTXT" "$1" "$RESET"
-}
+# two) in the quit notice's voice — light gray italic. Unlike droste's old
+# verbatim print, the layer wraps it to the drawn width.
+explain() { tuish_explain "$1"; }
 
 # Pad a cell whose DISPLAY width may differ from its byte length (emoji).
 pad_cell() {   # text display-width column-width
@@ -754,22 +371,6 @@ term_cols() {
   w=$(( 10#$w - 1 )); [[ $w -lt 1 ]] && w=1
   printf '%s' "$w"
 }
-
-# 🚨 A LINE THAT CANNOT FIT ON ONE ROW MUST NOT BE REPAINTED (Jei, s66): "if the
-# progress bar can't fit, we fall back to the variant that doesn't require
-# return-to-start". That variant already exists -- the append-only drawing -- so
-# this is a fallback to something proven, not a new code path.
-# ⚠️ EVALUATED ONCE, HERE, because it is the first point where both the tty test
-# above and disp_width below are available. A terminal resized mid-run keeps the
-# decision it started with, which is the same contract every other width has.
-# 🚨 STRICTLY GREATER, NOT EQUAL, SO A COLUMN IS ALWAYS SPARE (Jei, s66): "let's
-# not get close; we should try to have a 1-character gap". term_cols already
-# reserves the last column against the wrap ambiguity, and this keeps one more
-# beyond it -- so the widest frame still lands a column short of the edge even if
-# a terminal counts differently than we do. The cost is that an exactly-fitting
-# terminal falls back to append-only, which is correct output either way; the
-# alternative is a smear on the terminal we mismeasured.
-[[ $REPAINT -eq 1 && $(term_cols) -le $(disp_width) ]] && REPAINT=0
 
 # Clip a plain (non-path) string to a column budget, marking the cut with the
 # same three literal dots fit_path uses. Paths keep their own shrinker, which
@@ -1019,10 +620,12 @@ path_within() {  # child parent → 0 when child IS parent or lies under it
   [[ $c == "${p:-/}" || $c == "$p"/* ]]
 }
 
-# ── Prompt plumbing (curl|bash-safe: /dev/tty, or the scripted-input hook) ───
+# ── Prompt plumbing (shmenu prompt layer: /dev/tty, or the scripted-input hook)
+# Prompts are drawn and read by src/prompt.sh. This half owns the fd they read
+# from and droste's decisions around them (silent re-prompts, the quit word,
+# and the answer→register map).
 ASK_FD=""
 SCRIPTED=0
-READLINE=0        # 1 = prompts are read through readline (line editing works)
 init_input() {
   # One read of the hook, through its NAME (see UI_INPUT_VAR at the top): the
   # value is used three times and the name once, in the message, so a caller
@@ -1032,51 +635,25 @@ init_input() {
     [[ -r "$src" ]] || die "cannot read $UI_INPUT_VAR=$src"
     exec {ASK_FD}<"$src"
     SCRIPTED=1
+    # stdin has no terminal echo, so the prompt layer writes each line read
+    # into the transcript. That is what makes a scripted capture byte-comparable
+    # to the runthrough it is checked against — every answer, including one
+    # that was rejected and re-asked.
+    TUISH_PROMPT_ECHO=1
   else
     if ! exec {ASK_FD}</dev/tty; then
       die "no controlling terminal for prompts (this installer is interactive)"
     fi
-    # A bare `read` leaves the terminal in canonical mode, where the LINE
-    # DISCIPLINE echoes an arrow key as the literal bytes it sent: pressing ←
-    # printed "^[[D" and put ESC [ D in the answer. `read -e` hands the line to
-    # readline instead, which is what turns those keys back into editing (and
-    # brings TAB path completion + bracketed paste along). Scripted input never
-    # takes this door: `read -p` prints nothing when stdin is not a terminal,
-    # which would silently swallow every prompt in the transcript.
-    #
-    # Probed rather than assumed — a bash built without readline rejects -e,
-    # and this script runs on whatever the host has. The here-string feeds the
-    # probe one empty line: reading EOF would fail for want of INPUT (status 1)
-    # and say nothing about the option.
-    #
-    # Not under --ascii: that mode is the BYTE-STREAM tier (TERM=dumb, pipes,
-    # captures) — zero escape bytes on the wire, and readline would break the
-    # contract all by itself (bracketed-paste toggles ESC[?2004h/l around
-    # every prompt). Line editing is a terminal feature; --ascii's consumers
-    # are not terminals, so nothing of value is given up.
-    if [[ $ANSI -eq 1 ]] && (IFS= read -e -r _rl_probe <<<"") >/dev/null 2>&1; then
-      READLINE=1
-    fi
+    # Line editing (arrows, Delete, TAB completion, bracketed paste) was
+    # readline's, reached through `read -e`. It is a shmenu backend that has
+    # not landed yet (deferred: the readline/dialog backends); this line
+    # backend reads the line unchanged, which is the terminal's own canonical
+    # editing and nothing more.
   fi
 }
 
-# Readline places the cursor by counting the prompt it was GIVEN, so every
-# non-printing SGR sequence inside it has to be fenced with \001..\002 or the
-# escape bytes are counted as width. Unfenced, the first redraw that goes back
-# to the start of the line (Ctrl-A, then type) reprints the answer OVER the
-# prompt — which is how this was found.
-rl_prompt() {   # painted prompt → the same prompt, its colors fenced
-  local s=$1 out="" esc=$'\e' re
-  re="^([^$esc]*)($esc\[[0-9;]*[a-zA-Z])(.*)$"
-  while [[ $s =~ $re ]]; do
-    out+="${BASH_REMATCH[1]}"$'\001'"${BASH_REMATCH[2]}"$'\002'
-    s=${BASH_REMATCH[3]}
-  done
-  printf '%s%s' "$out" "$s"
-}
-
-# QUIT ANYWHERE. Every prompt in the installer goes through ask_raw, so ONE
-# check here covers ask_yn / ask_choice / ask_path_as / ask_port / the box
+# QUIT ANYWHERE. Every prompt goes through _ui_prompt / _ui_text / _ui_path, so
+# ONE check covers ask_yn / ask_choice / ask_path_as / ask_port / the box
 # selection. It is armed by the notice printed after Preflight (nothing is
 # prompted before that), and it matches the RAW answer only — a user who really
 # does want a directory called "quit" writes "./quit", which abs_path
@@ -1097,183 +674,173 @@ quit_notice() {
   return 0
 }
 
-ANS=""
-# Text printed between the indent and the prompt's body color, for the one
-# prompt shape that opens with something that is NOT body text (the caution
-# sign and the clause it introduces). Empty for every other prompt, and cleared
-# by the helper that sets it — ask_raw only reads it.
-ASK_LEAD=""
-# What TAB inserts at this prompt. Empty = leave readline's own TAB alone, which is
-# FILENAME COMPLETION — the thing that made `read -e` worth having at a path prompt.
-# Set to a short answer (a letter) by the choice helpers below, which is what makes
-# TAB fill the default in at a [Y/n], [y/n/c] or [M/r/u/k] prompt.
-#
-# Jei ruled the behavior (s45): "tab at Y/n should fill in the default answer".
-# ⭐ It FILLS, it does not ANSWER: the macro inserts the letter into the line and the
-# user still presses Enter, so TAB never commits a choice on its own. Pre-filling with
-# `read -e -i` was the other candidate and is a different thing — it shows the default
-# as already-typed text before the user touches anything, which changes what every
-# prompt looks like.
-# ⚠️ Filename completion at a y/n prompt was never harmful (the answer is validated and
-# re-prompted); it was USELESS, and TAB is the key a user presses when they want the
-# obvious thing to happen. This makes the obvious thing happen.
-ASK_TAB=""
-# 🔧 `bind` in a NON-INTERACTIVE shell prints "line editing not enabled" on stderr and
-# still returns 0 — and the binding really does reach a later `read -e`. Measured
-# through a pty before this was written, because the warning reads like a refusal and
-# is not one. stderr is discarded for that reason, and `|| :` keeps errexit out of it.
-ask_tab_bind() {   # macro → TAB inserts it; empty → TAB is filename completion again
-  [[ $READLINE -eq 1 ]] || return 0
-  if [[ -n $1 ]]; then
-    bind "\"\\t\": \"$1\"" 2>/dev/null || :
+# The prompt layer returns four outcomes; these three helpers are the one place
+# that maps them onto droste's registers and its two extra rules: a rejected
+# answer is re-asked in silence (droste's transcript never carried a message),
+# and the word "quit" is honored only after quit_notice has armed it — before
+# that it is an ordinary answer, exactly as it always was.
+_ui_prompt_die() {
+  printf '%s\n' "$RESET"
+  die "prompt input exhausted"
+}
+
+_ui_prompt() {  # text options suffix default-entry
+  while :; do
+    if tuish_prompt "$1" "$2" "$3" "$4" 1 '' <&"$ASK_FD"; then
+      :
+    else
+      _ui_prompt_die
+    fi
+    if [[ $TUISH_PROMPT_RESULT == quit ]]; then
+      [[ $QUIT_ARMED -eq 1 ]] && quit_now
+      # Unarmed: "quit" is not an option word yet, so it is just invalid input
+      # (this is ask_choice/ask_yn's old behavior); ask again.
+      continue
+    fi
+    return 0
+  done
+}
+
+_ui_text() {  # prompt [default]
+  if tuish_ask_text "$1" "${2-}" <&"$ASK_FD"; then
+    :
   else
-    bind '"\t": complete' 2>/dev/null || :
+    _ui_prompt_die
+  fi
+  if [[ $TUISH_PROMPT_RESULT == quit ]]; then
+    [[ $QUIT_ARMED -eq 1 ]] && quit_now
+    # Unarmed: the word is an ordinary text answer (a directory may be named
+    # "quit"; ask_path_as_raw's abs_path then puts it under $HOME).
+    TUISH_PROMPT_TEXT=$TUISH_PROMPT_ANSWER
+    TUISH_PROMPT_RESULT=text
   fi
   return 0
 }
-ask_raw() {  # $1 = prompt text (printed without newline)
-  # ONE place owns the 2-space prompt indent and the body-text color — call
-  # sites pass bare text (which may carry its own [option] colors inside).
-  #
-  # What the user TYPES is bright yellow. On a tty the color is opened before
-  # the read so the terminal's own echo wears it, and closed after (the RESET
-  # lands at the head of the next line, where it is invisible). Under scripted
-  # input there is no echo, so the answer is printed here already dressed —
-  # which is also what makes a scripted transcript byte-comparable to the
-  # approved runthrough.
-  #
-  # With readline (see init_input) the SAME painted string is handed over as
-  # readline's own prompt instead of being printed here: readline has to own
-  # the prompt to know where the answer starts. One visible consequence —
-  # readline writes it to stderr, as bash does for `read -p` and for PS1 — so a
-  # run whose STDOUT is redirected keeps showing its prompts on the terminal.
-  local ok=1 p
-  if [[ $READLINE -eq 1 ]]; then
-    p=$(rl_prompt "  $ASK_LEAD$C_TEXT$1$C_IN")
-    # TAB is per-prompt: the default answer where there is one, filename completion
-    # everywhere else. ⭐ THE FIRST CALL IS THE LOAD-BEARING ONE — every prompt SETS its
-    # own binding before reading, which is what stops a path prompt after a [Y/n] from
-    # inheriting a stray "y" macro. The trailing restore is belt-and-braces for a future
-    # caller that reaches readline without coming through here; today nothing does.
-    # (Measured, not assumed: removing the trailing restore changes no test, removing
-    # the leading one fails four — g1lab/pty.sh.)
-    ask_tab_bind "$ASK_TAB"
-    IFS= read -e -r -p "$p" ANS <&"$ASK_FD" || ok=0
-    ask_tab_bind ""
+
+_ui_path() {  # prompt [default]
+  if tuish_ask_path "$1" "${2-}" <&"$ASK_FD"; then
+    :
   else
-    printf '  %s%s%s' "$ASK_LEAD" "$C_TEXT" "$1"
-    [[ $SCRIPTED -eq 1 ]] || printf '%s' "$C_IN"
-    IFS= read -r ANS <&"$ASK_FD" || ok=0
+    _ui_prompt_die
   fi
-  if [[ $ok -eq 0 ]]; then
-    printf '%s\n' "$RESET"
-    die "prompt input exhausted"
+  if [[ $TUISH_PROMPT_RESULT == quit ]]; then
+    [[ $QUIT_ARMED -eq 1 ]] && quit_now
+    TUISH_PROMPT_TEXT=$TUISH_PROMPT_ANSWER
+    TUISH_PROMPT_RESULT=text
   fi
-  if [[ $SCRIPTED -eq 1 ]]; then
-    if [[ -n $ANS ]]; then printf '%s%s%s\n' "$C_IN" "$ANS" "$RESET"
-    else printf '%s\n' "$RESET"; fi
-  else
-    printf '%s' "$RESET"
-  fi
-  if [[ $QUIT_ARMED -eq 1 && ${ANS,,} =~ ^[[:space:]]*quit[[:space:]]*$ ]]; then
-    quit_now
-  fi
+  return 0
+}
+
+ANS=""
+ask_text() {  # "prompt label" default → ANS (default taken on an empty line)
+  _ui_text "$1" "${2-}"
+  ANS=$TUISH_PROMPT_TEXT
   return 0
 }
 
 ANS_YN=0
 ask_yn() {  # question default(Y|N)  → ANS_YN=1/0   (renders "... [Y/n]? ")
-  local q=$1 def=$2 h
-  h=$(hint_yn "$def")
-  ASK_TAB=${def,,}      # TAB fills the default: y or n
-  while :; do
-    ask_raw "$q $h? "
-    case "$ANS" in
-      "") [[ $def == Y ]] && ANS_YN=1 || ANS_YN=0; ASK_TAB=""; return 0 ;;
-      y|Y) ANS_YN=1; ASK_TAB=""; return 0 ;;
-      n|N) ANS_YN=0; ASK_TAB=""; return 0 ;;
-    esac
-  done
+  case "${2:-Y}" in
+    [Yy]*) _ui_def=0 ;;
+    *)     _ui_def=1 ;;
+  esac
+  _ui_prompt "$1" yn '? ' "$_ui_def"
+  case "$TUISH_PROMPT_CHOICE" in y) ANS_YN=1 ;; *) ANS_YN=0 ;; esac
+  return 0
 }
 
 # The same question with a CAUTION SIGN and a clause in front of it: the sign
 # (unpainted — it brings its own color), then the reason the question is being
 # asked in the preflight note's yellow, then the question itself in body text.
-# The clause rides in ASK_LEAD rather than in the question string because
-# ask_raw opens its line in body text, and both the sign and the clause have to
-# be printed before that color is set. The separating space belongs to the
-# QUESTION for the same reason (it is body text in the mock, not clause yellow).
+# The lead is printed here, ahead of the prompt, and the prompt's own indent is
+# suppressed for this one call so the line continues after it.
 ask_yn_caution() {  # clause question default(Y|N) → ANS_YN
-  ASK_LEAD="$MK_CAUT $C_NOTB$1"
-  ask_yn " $2" "$3"
-  ASK_LEAD=""
+  printf '  %s %s%s%s' "$MK_CAUT" "$C_NOTB" "$1" "$C_TEXT"
+  _ui_saved_indent=$TUISH_PROMPT_INDENT
+  TUISH_PROMPT_INDENT=''
+  case "${3:-Y}" in
+    [Yy]*) _ui_def=0 ;;
+    *)     _ui_def=1 ;;
+  esac
+  _ui_prompt " $2" yn '? ' "$_ui_def"
+  TUISH_PROMPT_INDENT=$_ui_saved_indent
+  case "$TUISH_PROMPT_CHOICE" in y) ANS_YN=1 ;; *) ANS_YN=0 ;; esac
   return 0
 }
 
-# The INLINE three-way cluster "[y]es, [N]o, or [c]ase-by-case". It is written
-# out as prose rather than squeezed into a "[y/n/c]" hint because the middle
-# option needs a name a reader can act on, and it wears OPTION-LIST colors
-# (Jei's mockup comment): the current default green with its letter capitalised,
-# the other two blue — exactly what opt_row does one row at a time.
-YNC_WORDS="y:es n:o c:ase-by-case"
-opt_inline() {   # default(y|n|c) → the painted cluster
-  local def=$1 pair ltr rest brk txt out="" i=0
-  for pair in $YNC_WORDS; do
-    ltr=${pair%%:*} rest=${pair#*:}
-    if [[ $ltr == "$def" ]]; then brk=$C_BRK txt=$C_OPTD ltr=${ltr^^}
-    else brk=$C_TBRK txt=$C_OPTN; fi
-    case "$i" in
-      0) : ;;
-      1) out+="$C_TEXT, " ;;
-      *) out+="$C_TEXT, or " ;;
-    esac
-    out+="${brk}[$txt$ltr$brk]$txt$rest"
-    i=$((i + 1))
-  done
-  printf '%s%s' "$out" "$C_TEXT"
-}
-
-# The three-way question itself. Answers: a bare letter, the whole word, or
-# empty for the default. ANS_3 is always one of y|n|c.
+# The three-way question. Answers: a bare letter, the whole word, or empty for
+# the default. ANS_3 is always one of y|n|c.
 ANS_3=""
 ask_ync() {  # "label" default(y|n|c) → ANS_3
-  local q=$1 def=$2
-  ASK_TAB=$def          # TAB fills the default: y, n or c
-  while :; do
-    ask_raw "$q: $(opt_inline "$def")? "
-    [[ -z $ANS ]] && ANS=$def
-    case "${ANS,,}" in
-      y|yes)              ANS_3=y; ASK_TAB=""; return 0 ;;
-      n|no)               ANS_3=n; ASK_TAB=""; return 0 ;;
-      c|case|case-by-case) ANS_3=c; ASK_TAB=""; return 0 ;;
-    esac
-  done
+  case "${2:-n}" in
+    y*) _ui_def=0 ;;
+    n*) _ui_def=1 ;;
+    *)  _ui_def=2 ;;
+  esac
+  _ui_prompt "$1:" 'y:es n:o c:ase-by-case' '? ' "$_ui_def"
+  ANS_3=$TUISH_PROMPT_CHOICE
+  return 0
 }
 
+# The caller writes the cluster into the prompt text (display order and the
+# capitalised default letter are part of its wording); this splits it back out
+# so the prompt layer can render exactly that cluster from OPTIONS + default.
+# `letters` names the accepted keys, its FIRST character the default.
 ANS_CH=""
-ask_choice() {  # prompt letters(first=default, shown capital) → ANS_CH (lower)
-  local q=$1 letters=$2 def=${2:0:1} c
-  ASK_TAB=${def,,}      # TAB fills the default: the capitalised letter in the cluster
-  # Paint a trailing "[a/b/C]" cluster per option (the cluster is part of the
-  # caller's prompt text, in DISPLAY order, so it is re-wrapped here).
-  if [[ $q =~ ^(.*)\[([^][]*)\]$ ]]; then
-    q="${BASH_REMATCH[1]}$(hint "${BASH_REMATCH[2]}" "$def")"
-  fi
-  while :; do
-    ask_raw "$q: "
-    [[ -z $ANS ]] && ANS=$def
-    c=${ANS,,}
-    if [[ ${#c} -eq 1 && ${letters,,} == *"$c"* ]]; then
-      ANS_CH=$c
-      ASK_TAB=""
-      return 0
+_ui_choice_spec() {  # prompt letters → _ui_q_text / _ui_q_keys / _ui_q_def
+  local q=$1 letters=$2 keys text inner tail dflt lc tok i def ok ifs
+  ifs=$IFS
+  keys=$(printf '%s' "$letters" | tr 'A-Z' 'a-z')
+  text=$q
+  def=0
+  ok=1
+  case $q in
+    *' ['*']') ;;
+    *) ok=0 ;;
+  esac
+  if [[ $ok -eq 1 ]]; then
+    tail=${q##*' ['}
+    inner=${tail%']'}
+    case $inner in *'/'*) ;; *) ok=0 ;; esac
+    case $inner in *']'*) ok=0 ;; esac
+    IFS=/
+    if [[ $ok -eq 1 ]]; then
+      for tok in $inner; do
+        case $tok in ?) ;; *) ok=0 ;; esac
+      done
     fi
-  done
+    if [[ $ok -eq 1 ]]; then
+      dflt=$(printf '%s' "${letters%"${letters#?}"}" | tr 'A-Z' 'a-z')
+      text=${q%' ['*}
+      keys=''
+      def=0
+      i=0
+      for tok in $inner; do
+        lc=$(printf '%s' "$tok" | tr 'A-Z' 'a-z')
+        keys=$keys$lc
+        [[ $lc == "$dflt" ]] && def=$i
+        i=$((i + 1))
+      done
+    fi
+  fi
+  IFS=$ifs
+  _ui_q_text=$text
+  _ui_q_keys=$keys
+  _ui_q_def=$def
+  return 0
 }
 
-# The caller supplies the FULL prompt label; we append the "[default]: " suffix.
-# The old "-> /absolute/path" echo under the answer is gone (Jei s32): the path
-# is repeated in the summary box, and the echo doubled every prompt.
+ask_choice() {  # prompt letters(first=default) → ANS_CH (lower)
+  _ui_choice_spec "$1" "$2"
+  _ui_prompt "$_ui_q_text" "$_ui_q_keys" ': ' "$_ui_q_def"
+  ANS_CH=$TUISH_PROMPT_CHOICE
+  return 0
+}
+
+# The caller supplies the FULL prompt label; the prompt layer appends the
+# "[default]: " suffix. The old "-> /absolute/path" echo under the answer is
+# gone (Jei s32): the path is repeated in the summary box, and the echo doubled
+# every prompt.
 #
 # ONE FORM, SHOWN AS WRITTEN. The default is printed exactly as it is held —
 # there is no display conversion left to do, because nothing on the way in
@@ -1283,9 +850,8 @@ ask_choice() {  # prompt letters(first=default, shown capital) → ANS_CH (lower
 # construction, spelled ~ because that is how the installer would write it.
 ANS_PATH=""
 ask_path_as_raw() {  # "prompt label" default → ANS_PATH (absolute-or-~; NOT created)
-  local label=$1 def=$2
-  ask_raw "$label $(dflt "$def"): "
-  [[ -z $ANS ]] && ANS=$def
+  _ui_path "$1" "${2-}"
+  ANS=$TUISH_PROMPT_TEXT
   ANS_PATH=$(abs_path "$ANS")
   return 0
 }
@@ -1352,17 +918,14 @@ ask_path_as() {  # "prompt label" default → ANS_PATH (existing dir, or confirm
 # turn a typed "None" into a directory called $HOME/None.
 ANS_OPT_PATH=""
 ask_path_or_none() {  # "prompt label" default("" = none) → ANS_OPT_PATH ("" = none)
-  # $2 twice on purpose: bash expands the whole line before any of these
-  # assignments happen, so ${def:-None} here would always read the word.
-  local label=$1 def=$2 shown=${2:-None}
+  local label=$1 shown=${2:-None} ans
   while :; do
-    ask_raw "$label $(dflt "$shown"): "
-    [[ -z $ANS ]] && ANS=${def:-none}
-    if [[ ${ANS,,} == none ]]; then
-      ANS_OPT_PATH=""
-      return 0
-    fi
-    ANS_PATH=$(abs_path "$ANS")
+    _ui_text "$label" "$shown"
+    ans=$TUISH_PROMPT_TEXT
+    case "$(printf '%s' "$ans" | tr 'A-Z' 'a-z')" in
+      none) ANS_OPT_PATH=""; return 0 ;;
+    esac
+    ANS_PATH=$(abs_path "$ans")
     if ensure_dir "$ANS_PATH"; then
       ANS_OPT_PATH=$ANS_PATH
       return 0

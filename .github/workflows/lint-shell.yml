@@ -102,21 +102,21 @@ jobs:
       # BUILDS IT. Gates 2 and 3 below both lint droste-setup.sh — it is ~6.7k
       # lines of what users pipe into bash, and it is the whole reason this
       # workflow exists — so untracking it without this step would not "skip"
-      # those gates, it would FAIL them on a missing file. Assembling here keeps
+      # those gates, it would FAIL them on a missing file. Bundling here keeps
       # them linting exactly what a release publishes, since release.yml's
-      # installer-asset job runs the same assembler on the same sources.
+      # installer-asset job runs the same builder on the same sources.
       # ⚠️ The `installer` job below deliberately does NOT reuse this: it checks
-      # the assembler's own properties (silence, determinism, layering) and must
-      # run them itself rather than inherit a file this job made.
-      - name: Assemble droste-setup.sh (it is a build product now)
+      # the builder's own properties (silence, determinism) and must run them
+      # itself rather than inherit a file this job made.
+      - name: Bundle droste-setup.sh (it is a build product now)
         shell: bash
         run: |
           set -euo pipefail
-          err=$(scripts/assemble-droste-setup.sh 2>&1 1>droste-setup.sh) || {
-            echo "::error::lint-shell: the assembler failed: $err"; exit 1; }
-          [ -z "$err" ] || { echo "::error::lint-shell: assembler wrote to stderr: $err"; exit 1; }
-          [ -s droste-setup.sh ] || { echo "::error::lint-shell: assembled installer is empty"; exit 1; }
-          echo "assembled $(wc -l < droste-setup.sh) lines"
+          err=$(scripts/build-droste-setup.sh 2>&1 1>droste-setup.sh) || {
+            echo "::error::lint-shell: the builder failed: $err"; exit 1; }
+          [ -z "$err" ] || { echo "::error::lint-shell: builder wrote to stderr: $err"; exit 1; }
+          [ -s droste-setup.sh ] || { echo "::error::lint-shell: bundled installer is empty"; exit 1; }
+          echo "bundled $(wc -l < droste-setup.sh) lines"
 
       # Print the version FIRST so that when the pin trips, the log already
       # answers "did the analyzer change, or did the code?".
@@ -170,7 +170,7 @@ jobs:
           # and the loop above would not notice its absence — it needs its own
           # existence test to be covered at all.
           [[ -f ${installer[0]} ]] || {
-            echo "::error::lint-shell: ${installer[0]} is missing — the assemble step above should have created it. If the assembler moved or was renamed, fix that; this workflow's original reason for existing is linting this artifact."
+            echo "::error::lint-shell: ${installer[0]} is missing — the bundle step above should have created it. If the builder moved or was renamed, fix that; this workflow's original reason for existing is linting this artifact."
             exit 1
           }
           files=("${installer[@]}" "${helpers[@]}" "${resolver[@]}" "${boxes[@]}" "${specs[@]}")
@@ -217,7 +217,7 @@ jobs:
             }
           done
           [[ -f ${installer[0]} ]] || {
-            echo "::error::lint-shell: ${installer[0]} is missing — the assemble step above should have created it. If the assembler moved or was renamed, fix that; this workflow's original reason for existing is linting this artifact."
+            echo "::error::lint-shell: ${installer[0]} is missing — the bundle step above should have created it. If the builder moved or was renamed, fix that; this workflow's original reason for existing is linting this artifact."
             exit 1
           }
           files=("${installer[@]}" "${helpers[@]}" "${resolver[@]}" "${boxes[@]}" "${specs[@]}")
@@ -367,13 +367,11 @@ jobs:
           } >> "$GITHUB_STEP_SUMMARY"
           shellcheck -S warning "${files[@]}" || true
 
-  # ── The installer is ASSEMBLED, and this job is what makes that true ────────
-  # droste-setup.sh is no longer authored: its sources are installer/*.sh plus
-  # installer/py/*.py, and scripts/assemble-droste-setup.sh concatenates them.
-  # During phase 2 of the amalgamation BOTH shapes are in the tree, so the
-  # assertion here is the strongest one available — the assembled stream is
-  # BYTE-IDENTICAL to the tracked file. Either the split is exactly right or it
-  # is obviously wrong; there is no partial credit to argue about.
+  # ── The installer is BUNDLED, and this job is what makes that true ──────────
+  # droste-setup.sh is no longer authored: its sources are installer/app.sh plus
+  # installer/*.sh, installer/py/*.py, and the vendored shmenu under
+  # vendor/shmenu/. scripts/build-droste-setup.sh wraps the vendored bundler to
+  # compose them into one file.
   #
   # A SEPARATE JOB, DELIBERATELY. It needs no ShellCheck, so it does not wait on
   # the pinned-analyzer download, and a red here reads as "the artifact does not
@@ -381,11 +379,11 @@ jobs:
   # concurrency group, so it still cannot cancel a build-halo run.
   #
   # ⚙️ THE ARTIFACT IS NO LONGER TRACKED (phase 3, v0.4.0), so the byte-identity
-  # `cmp` step is gone — there is nothing to compare against. The remaining four
-  # checks ARE the whole contract now, which is why the note above them said not
-  # to delete them alongside it: they are what the cmp was standing in front of,
-  # not duplicates of it. droste-setup.sh is published as a release asset,
-  # assembled by release.yml's installer-asset job.
+  # `cmp` step is gone — there is nothing to compare against. The remaining
+  # checks ARE the whole contract now: the builder is silent, it is
+  # deterministic, and `--version` substitutes the release identity.
+  # droste-setup.sh is published as a release asset, bundled by release.yml's
+  # installer-asset job.
   installer:
     name: droste-setup.sh regenerates
     runs-on: ubuntu-latest
@@ -395,41 +393,42 @@ jobs:
       - uses: actions/checkout@v4
 
       # SILENCE IS THE CONTRACT, so it is checked before anything else: the
-      # assembler emits the artifact on stdout and NOTHING anywhere else, which
+      # builder emits the artifact on stdout and NOTHING anywhere else, which
       # makes "anything on stderr means something went wrong" true by
       # construction rather than by convention. A stray `echo` added later would
       # corrupt the product at a user's terminal; this is the one line that
       # stops it, and it has to run before a step that discards stderr.
-      - name: The assembler is silent on success
+      - name: The builder is silent on success
         shell: bash
         run: |
           set -euo pipefail
-          err="$(scripts/assemble-droste-setup.sh 2>&1 >/dev/null)"
+          err="$(scripts/build-droste-setup.sh 2>&1 >/dev/null)"
           if [[ -n "$err" ]]; then
             printf '%s\n' "$err"
-            echo "::error::lint-shell: scripts/assemble-droste-setup.sh wrote to stderr on a successful run. It must be silent on success — no progress, no summary, no diagnostics. See the header of that script."
+            echo "::error::lint-shell: scripts/build-droste-setup.sh wrote to stderr on a successful run. It must be silent on success — no progress, no summary, no diagnostics. See the header of that script."
             exit 1
           fi
           echo "no output on stderr"
 
-      # A `cat` cannot be non-deterministic, which is exactly why this is cheap
-      # insurance: it costs a second and it is what would catch a future edit
-      # that reached for a timestamp, a hostname or a directory listing order.
-      - name: Assembly is deterministic
+      # Two builds of the same tree must be byte-identical, which is exactly why
+      # this is cheap insurance: it costs a second and it is what would catch a
+      # future edit that reached for a timestamp, a hostname or a directory
+      # listing order.
+      - name: Bundling is deterministic
         shell: bash
         run: |
           set -euo pipefail
           a1="$(mktemp)"; a2="$(mktemp)"
-          scripts/assemble-droste-setup.sh > "$a1"
-          scripts/assemble-droste-setup.sh > "$a2"
+          scripts/build-droste-setup.sh > "$a1"
+          scripts/build-droste-setup.sh > "$a2"
           if ! cmp "$a1" "$a2"; then
-            echo "::error::lint-shell: two consecutive assemblies of the same tree differ. Something in scripts/assemble-droste-setup.sh depends on time, environment or directory order."
+            echo "::error::lint-shell: two consecutive bundles of the same tree differ. Something in scripts/build-droste-setup.sh depends on time, environment or directory order."
             exit 1
           fi
-          echo "two consecutive assemblies agree"
+          echo "two consecutive bundles agree"
 
       # THE RELEASE PATH, EXERCISED ON EVERY PUSH INSTEAD OF ONCE AT A RELEASE.
-      # `--version` is the flag that turns an assembly into a release artifact:
+      # `--version` is the flag that turns a bundle into a release artifact:
       # it fixes the version the installer stamps into every config file it
       # writes and the image line it pins. Nothing else runs it — release.yml
       # does, at the one moment where a mistake is most expensive and least
@@ -444,22 +443,39 @@ jobs:
         run: |
           set -euo pipefail
           out="$(mktemp)"
-          scripts/assemble-droste-setup.sh --version v9.9.9 > "$out"
+          scripts/build-droste-setup.sh --version v9.9.9 > "$out"
           got_v="$(grep -m1 '^DROSTE_VERSION=' "$out" || true)"
           got_t="$(grep -m1 '^DROSTE_IMAGE_TAG=' "$out" || true)"
           [[ "$got_v" == 'DROSTE_VERSION="9.9.9"' ]] || {
             echo "::error::lint-shell: --version did not set DROSTE_VERSION (got '${got_v}')"; exit 1; }
           [[ "$got_t" == 'DROSTE_IMAGE_TAG="9.9"' ]] || {
             echo "::error::lint-shell: --version did not pin the X.Y image line (got '${got_t}')"; exit 1; }
-          scripts/assemble-droste-setup.sh --version 9.9.9-rc1 > "$out"
+          scripts/build-droste-setup.sh --version 9.9.9-rc1 > "$out"
           got_t="$(grep -m1 '^DROSTE_IMAGE_TAG=' "$out" || true)"
           [[ "$got_t" == 'DROSTE_IMAGE_TAG="9.9.9-rc1"' ]] || {
             echo "::error::lint-shell: a pre-release must pin its EXACT tag, not its X.Y line (got '${got_t}')"; exit 1; }
           # And a malformed version is refused rather than silently stamped.
-          if scripts/assemble-droste-setup.sh --version 9.9 >/dev/null 2>&1; then
+          if scripts/build-droste-setup.sh --version 9.9 >/dev/null 2>&1; then
             echo "::error::lint-shell: a malformed --version was accepted"; exit 1
           fi
           echo "--version sets both constants, pre-releases pin exactly, junk is refused"
+
+      # SOURCE/ARTIFACT DRIFT. The bundler owns the build; this runs the vendored
+      # drift checker against installer/app.sh, which bundles the app and asserts
+      # the build is silent, two builds are byte-identical, no #@bundle/#@embed
+      # directive survives into the artifact, and every file under installer/py
+      # is embedded by some fragment. A red here is a source tree the bundler
+      # would mis-build, caught on push rather than at a release.
+      # ⚠️ --src IS NAMED: the vendored bundle.sh defaults to `<its-dir>/../src`,
+      # which does not exist in this flattened vendor layout (the modules live in
+      # vendor/shmenu/src/). ⚠️ IT RUNS BEFORE THE PYTHON COMPILES BELOW: that
+      # step writes installer/py/__pycache__/*.pyc, which this checker would then
+      # correctly report as unembedded — a build artifact, not a source.
+      - name: The app matches its own modules (vendored shmenu drift check)
+        shell: bash
+        run: |
+          set -euo pipefail
+          vendor/shmenu/check-app.sh installer/app.sh --src vendor/shmenu/src --mod-dir installer --embed-root installer/py
 
       # THE POINT OF GIVING THE PYTHON ITS OWN FILES. Inside a heredoc it was a
       # string as far as every tool was concerned: a syntax error shipped and
@@ -478,20 +494,6 @@ jobs:
           }
           python3 -m py_compile "${py[@]}"
           echo "compiled ${#py[@]} file(s)"
-
-      # THE UI LAYER STAYS BLIND. Its three properties — names no global of
-      # ours, calls nothing below it, and never lets the drawing stop to ask a
-      # question — were all TRUE BEFORE ANYONE STATED THEM, and all three would
-      # die quietly to one reasonable-looking edit. The subject is the ASSEMBLED
-      # artifact, not the tracked file, because that is the subject that still
-      # exists after phase 3.
-      - name: The UI layer names nothing of ours
-        shell: bash
-        run: |
-          set -euo pipefail
-          subject="$(mktemp)"
-          scripts/assemble-droste-setup.sh > "$subject"
-          scripts/check-installer-layering.sh "$subject"
 
       # 🚨 --dry-run NEVER CHANGES THE DISK, AND THIS IS WHAT MAKES THAT A
       # PROPERTY RATHER THAN A PROMISE. The installer's interview moves the

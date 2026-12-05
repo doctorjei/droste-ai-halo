@@ -70,6 +70,11 @@
 # called once per NAME, so a naive warn gives five identical lines for one
 # broken file. STDERR, not warn(): cfg_get's answer is its STDOUT, and a
 # message printed there would be read back as part of the value.
+if test -n "${_tuish_cfg_loaded:-}"; then return 0; fi
+_tuish_cfg_loaded=1
+
+tuish_need ui paths
+
 CFG_NOTED=""
 cfg_note() {  # key message
   local key=${1-} msg=${2-}

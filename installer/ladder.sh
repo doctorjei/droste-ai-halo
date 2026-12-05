@@ -126,7 +126,7 @@ create_box() {  # box
     dry::would "remove the existing $name container, if there is one"
     dry::would "create $name from $(ini_file "$box")"
     if is_configured "$box"; then dry::would "write $name's config files"; fi
-    if [[ $RUNG == a && -n "${CFG_BOXSV[$box]:-}" ]]; then
+    if [[ $RUNG == a ]] && assoc_has CFG_BOXSV "$box"; then
       dry::would "start $name"
     fi
     return 0
@@ -169,7 +169,7 @@ create_box() {  # box
   run_step "creating" "$log" \
     distrobox assemble create --file "$(fs_path "$(ini_file "$box")")" || rc=$?
   if [[ $rc -eq 0 ]]; then
-    SESSION_STATE[$box]=STOPPED
+    assoc_set SESSION_STATE "$box" STOPPED
     # THE SECOND NET (B23, s88): the create reported success — is the container
     # on the image its ini names? ⭐ IT REPORTS, IT DOES NOT DECIDE. The box is
     # built by now; withholding its config file or its start would not put it on
@@ -202,7 +202,7 @@ create_box() {  # box
     # accepted because the start it bought also cost every user a start+stop cycle
     # and a restart.
     serve=0; record=0
-    [[ $RUNG == a && -n "${CFG_BOXSV[$box]:-}" ]] && serve=1
+    [[ $RUNG == a ]] && assoc_has CFG_BOXSV "$box" && serve=1
     is_configured "$box" && record=1
     # The config files FIRST, and before any start: that ordering is what makes
     # the rest of this block simple, and it is the whole single-writer change.
@@ -213,7 +213,7 @@ create_box() {  # box
     if [[ -n $RUNTIME && $serve -eq 1 ]]; then
       src=0
       run_step "starting" "$log" "$RUNTIME" start "$name" || src=$?
-      if [[ $src -eq 0 ]]; then SESSION_STATE[$box]=ACTIVE; else rc=1; fi
+      if [[ $src -eq 0 ]]; then assoc_set SESSION_STATE "$box" ACTIVE; else rc=1; fi
     fi
   fi
   if [[ $rc -eq 0 ]]; then status_ok "$name..."; else status_err "$name..." "$log"; fi
@@ -245,7 +245,7 @@ create_box() {  # box
 # seconds of weight loading thrown away. A box already STOPPED stays stopped
 # (ruled): we restore the state we found, we do not impose one.
 clear_box_caches() {  # box log → 0 the consent was honored, 1 it was not
-  local box=$1 log=$2 name state stopped=0 rc=0
+  local box=$1 log=$2 name state stopped=0 rc=0 d
   name=$(box_ctr "$box")
   state=$(box_state "$box")
   # 🚨 STOPPING AND STARTING A BOX IS A CHANGE, AND JEI RULED IT OUT OF A DRY RUN
@@ -257,7 +257,9 @@ clear_box_caches() {  # box log → 0 the consent was honored, 1 it was not
   # write to a log a dry run points at /dev/null.
   if dry::on; then
     if [[ $state == ACTIVE ]]; then dry::would "stop $name"; fi
-    dry::would "clear the contents of ${PATHS["$box:pcache"]:-its cache dir}"
+    d=$(assoc_get PATHS "${box}_pcache")
+    [ -n "$d" ] || d='its cache dir'
+    dry::would "clear the contents of $d"
     dry::would "remove any orphaned overlay directories under $(assoc_get BOX_NAME "$box")'s uppers"
     if [[ $state == ACTIVE && $RUNG != c && $RUNG != a ]]; then
       dry::would "start $name again"
@@ -273,7 +275,7 @@ clear_box_caches() {  # box log → 0 the consent was honored, 1 it was not
       printf 'could not stop %s, so its caches were left alone\n' "$name" >>"$log"
       return 1; }
     stopped=1
-    SESSION_STATE[$box]=STOPPED
+    assoc_set SESSION_STATE "$box" STOPPED
   fi
   run_step "clearing" "$log" clear_pcache "$box" || rc=1
   # NEVER gates the restart: the sweep is unconsented housekeeping, and a box the
@@ -283,7 +285,7 @@ clear_box_caches() {  # box log → 0 the consent was honored, 1 it was not
     run_step "starting" "$log" "$RUNTIME" start "$name" || {
       printf 'caches cleared, but %s could not be started again\n' "$name" >>"$log"
       return 1; }
-    SESSION_STATE[$box]=ACTIVE
+    assoc_set SESSION_STATE "$box" ACTIVE
   fi
   return $rc
 }
@@ -309,7 +311,7 @@ clear_caches() {  # box...
       # The failure is on screen already, but it scrolls. This is what survives
       # to the end of the run, because an unhonored yes is the one outcome the
       # user has to act on themselves.
-      CLEAR_UNDONE[$box]=1
+      assoc_set CLEAR_UNDONE "$box" 1
     fi
   done
   return 0
@@ -325,14 +327,14 @@ host_unit_step() {  # box log → 0 ok
   # `systemctl enable` without the file it names is not half of the action, it
   # is a different one — and because these too are redirected into the log.
   if dry::on; then
-    if [[ -n "${CFG_HSTSV[$box]:-}" ]]; then
+    if assoc_has CFG_HSTSV "$box"; then
       dry::would "write $(unit_file "$box") and enable $unit"
     elif [[ -f $(unit_file "$box") ]]; then
       dry::would "disable $unit and remove $(unit_file "$box")"
     fi
     return 0
   fi
-  if [[ -n "${CFG_HSTSV[$box]:-}" ]]; then
+  if assoc_has CFG_HSTSV "$box"; then
     write_host_unit "$box" || { printf 'could not write %s\n' "$(unit_file "$box")" >>"$log"; return 1; }
     systemctl --user daemon-reload >>"$log" 2>&1 || rc=1
     systemctl --user enable "$unit" >>"$log" 2>&1 || rc=1
@@ -354,7 +356,7 @@ host_boot_units() {  # box...
   local -a boxes=("$@")
   [[ ${#boxes[@]} -gt 0 ]] || return 0
   for box in "${boxes[@]}"; do
-    [[ -n "${CFG_HSTSV[$box]:-}" ]] && want=1
+    assoc_has CFG_HSTSV "$box" && want=1
   done
   exec_hdr "Host Boot Services"
   if ! command -v systemctl >/dev/null 2>&1; then
@@ -419,7 +421,7 @@ execute() {
   # it asked for host boot — or when it has a unit from a previous run and just
   # asked NOT to.
   for box in "${CONFIGURE[@]}"; do
-    if [[ -n "${CFG_HSTSV[$box]:-}" || -f $(unit_file "$box") ]]; then
+    if assoc_has CFG_HSTSV "$box" || [[ -f $(unit_file "$box") ]]; then
       units+=("$box")
     fi
   done

@@ -2,23 +2,27 @@
 if test -n "${_tuish_state_loaded:-}"; then return 0; fi
 _tuish_state_loaded=1
 
-tuish_need ui
+tuish_need assoc ui
 
-declare -A ACTION            # box → new|keep|recreate|modify
-declare -A CFG_BOXSV         # box → 1|""  serve when the BOX starts (<box>.cfg)
-declare -A CFG_HSTSV         # box → 1|""  start the box at HOST BOOT (user unit)
-declare -A CFG_PORT          # box → host port the service binds
-declare -A CFG_MODE          # box → ""|fuse|copy|ignore  (overlay mitigation)
-declare -A CFG_FS            # box → probed fstype of the data dir
+# ACTION (assoc map): box → new|keep|recreate|modify
+# CFG_BOXSV (assoc map): box → 1|""  serve when the BOX starts (<box>.cfg)
+# CFG_HSTSV (assoc map): box → 1|""  start the box at HOST BOOT (user unit)
+# CFG_PORT (assoc map): box → host port the service binds
+# CFG_MODE (assoc map): box → ""|fuse|copy|ignore  (overlay mitigation)
+# CFG_FS (assoc map): box → probed fstype of the data dir
 # EVERY PATH IN HERE IS HELD AS THE PERSON WHO CHOSE IT WROTE IT (s39): typed,
 # read back out of their ini, or — for a placement the installer derived — in
 # the spelling of the root it hangs off. Absolute or ~-rooted, never expanded;
 # fs_path resolves at the filesystem boundary and the result is never kept.
-declare -A PATHS             # "box:label" → host path, as spelled
-declare -A EX_INI EX_CTR     # detection (1/"" ; EX_CTR = container state)
-declare -A EXD_PATH          # "box:label" → host path from the old ini, as spelled
-declare -A EXD_PORT EXD_BOXSV EXD_HSTSV EXD_MODE   # parsed defaults
-declare -A SESSION_STATE     # box → ACTIVE|STOPPED (what this run did)
+# PATHS (assoc map): "box:label" → host path, as spelled
+# EX_INI (assoc map): detection (1/"" ; EX_CTR = container state)
+# EX_CTR (assoc map): detection (1/"" ; EX_CTR = container state)
+# EXD_PATH (assoc map): "box:label" → host path from the old ini, as spelled
+# EXD_PORT (assoc map): parsed defaults
+# EXD_BOXSV (assoc map): parsed defaults
+# EXD_HSTSV (assoc map): parsed defaults
+# EXD_MODE (assoc map): parsed defaults
+# SESSION_STATE (assoc map): box → ACTIVE|STOPPED (what this run did)
 # ── The cache clear's consent, and what became of it ─────────────────────────
 # Consent is taken in the INTERVIEW, where the path it applies to is on screen,
 # and acted on in the EXECUTE phase, where the box may be stopped. Those are two
@@ -26,8 +30,8 @@ declare -A SESSION_STATE     # box → ACTIVE|STOPPED (what this run did)
 # that it was NOT honored has to be carried past the action to the end of the
 # run. A yes that quietly did nothing is the defect this whole pair exists to
 # close; it must be impossible for one to evaporate in silence.
-declare -A CLEAR_WANT        # box → 1 when the user said yes to clearing it
-declare -A CLEAR_UNDONE      # box → 1 when that yes could NOT be carried out
+# CLEAR_WANT (assoc map): box → 1 when the user said yes to clearing it
+# CLEAR_UNDONE (assoc map): box → 1 when that yes could NOT be carried out
 SELECTED=()                  # chosen boxes, canonical order
 CONFIGURE=()                 # SELECTED minus keeps (definitions (re)generated)
 KEEP=()                      # kept boxes (untouched files; ladder still offered)

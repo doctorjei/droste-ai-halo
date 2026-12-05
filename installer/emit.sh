@@ -40,7 +40,7 @@ ask_port() {  # box default → ANS_PORT
     local b
     for b in "${BOXES[@]}"; do
       [[ $b == "$box" ]] && continue
-      [[ "${CFG_PORT[$b]:-}" == "$ANS" ]] && other=$b
+      [[ "$(assoc_get CFG_PORT "$b")" == "$ANS" ]] && other=$b
     done
     if [[ -n $other ]]; then
       subnote "Port $ANS is already assigned to $other $EMD pick another."
@@ -57,8 +57,8 @@ ask_port() {  # box default → ANS_PORT
 # place left that may test ACTION.
 port_default() {  # box → the port to offer at the prompt
   local box=$1
-  if [[ ${ACTION[$box]} == modify && -n "${EXD_PORT[$box]:-}" ]]; then
-    printf '%s' "${EXD_PORT[$box]}"
+  if [[ "$(assoc_get ACTION "$box")" == modify ]] && assoc_has EXD_PORT "$box"; then
+    printf '%s' "$(assoc_get EXD_PORT "$box")"
   else
     printf '%s' "$(assoc_get BOX_HOST_PORT "$box")"
   fi
@@ -80,11 +80,11 @@ port_default() {  # box → the port to offer at the prompt
 set_box_port() {  # box → CFG_PORT[box]  (prompts only when defaults were declined)
   local box=$1
   if [[ $PORTS_DEFAULT -eq 1 ]]; then
-    CFG_PORT[$box]=$(assoc_get BOX_HOST_PORT "$box")
+    assoc_set CFG_PORT "$box" "$(assoc_get BOX_HOST_PORT "$box")"
     return 0
   fi
   ask_port "$box" "$(port_default "$box")"
-  CFG_PORT[$box]=$ANS_PORT
+  assoc_set CFG_PORT "$box" "$ANS_PORT"
   return 0
 }
 
@@ -137,22 +137,22 @@ configure_box() {  # box
   # decides whether a SECTION is opened for it (nothing is asked when the
   # install-wide election already settled every port).
   set_box_port "$box"
-  CFG_BOXSV[$box]=""
+  assoc_set CFG_BOXSV "$box" ""
   if [[ $want_sv -eq 1 ]]; then
-    [[ ${ACTION[$box]} == modify && -n "${EXD_BOXSV[$box]:-}" ]] && sv_def=Y
+    [[ "$(assoc_get ACTION "$box")" == modify ]] && assoc_has EXD_BOXSV "$box" && sv_def=Y
     ask_yn "Start the $(assoc_get BOX_NAME "$box") server at box start" "$sv_def"
-    [[ $ANS_YN -eq 1 ]] && CFG_BOXSV[$box]=1
+    [[ $ANS_YN -eq 1 ]] && assoc_set CFG_BOXSV "$box" 1
   elif [[ $SERVE_MODE == y ]]; then
-    CFG_BOXSV[$box]=1
+    assoc_set CFG_BOXSV "$box" 1
   fi
-  CFG_HSTSV[$box]=""
-  if [[ -n "${CFG_BOXSV[$box]}" ]]; then
+  assoc_set CFG_HSTSV "$box" ""
+  if assoc_has CFG_BOXSV "$box"; then
     if [[ $HOST_MODE == c ]]; then
-      [[ ${ACTION[$box]} == modify && -n "${EXD_HSTSV[$box]:-}" ]] && hs_def=Y
+      [[ "$(assoc_get ACTION "$box")" == modify ]] && assoc_has EXD_HSTSV "$box" && hs_def=Y
       ask_yn "Start the $(assoc_get BOX_NAME "$box") server at host boot" "$hs_def"
-      [[ $ANS_YN -eq 1 ]] && CFG_HSTSV[$box]=1
+      [[ $ANS_YN -eq 1 ]] && assoc_set CFG_HSTSV "$box" 1
     elif [[ $HOST_MODE == y ]]; then
-      CFG_HSTSV[$box]=1
+      assoc_set CFG_HSTSV "$box" 1
     fi
   fi
 
@@ -244,7 +244,7 @@ SUM_HDR_W=14       # "Start w Host: " is the longest header, and sets the column
 # the card past the banner, which is what an overlong value has always done.
 # The Server rows are included for completeness; a port never sets the width.
 predict_card_inner() {  # box → inner width, capped at the screen
-  local box=$1 pair label v w inner=0 avail
+  local box=$1 pair label v w inner=0 avail d
   local -a vals=()
   # Measured in the spelling that will be PRINTED — which is the spelling that
   # will be OFFERED, since the card and the prompt show the one stored string.
@@ -255,7 +255,9 @@ predict_card_inner() {  # box → inner width, capped at the screen
     label=${pair%%:*}
     vals+=("$(path_default "$box" "$label")")
   done
-  vals+=("${EXD_PORT[$box]:-$(assoc_get BOX_HOST_PORT "$box")}")
+  d=$(assoc_get EXD_PORT "$box")
+  [ -n "$d" ] || d=$(assoc_get BOX_HOST_PORT "$box")
+  vals+=("$d")
   for v in "${vals[@]}"; do
     w=$(( 4 + SUM_HDR_W + ${#v} ))
     [[ $w -gt $inner ]] && inner=$w
@@ -271,18 +273,18 @@ summary_box() {  # box banner-width
   keys+=("Paths") vals+=("") kind+=(g)
   # Verbatim: kept from the ini, typed at the prompt or derived from the
   # data root, PATHS holds the spelling that was chosen for it.
-  keys+=("$(bind_row program):") vals+=("${PATHS["$box:program"]}") kind+=(v)
+  keys+=("$(bind_row program):") vals+=("$(assoc_get PATHS "${box}_program")") kind+=(v)
   for pair in $(assoc_get BOX_EXTRA_BINDS "$box"); do
     label=${pair%%:*}
-    keys+=("$(bind_row "$label"):") vals+=("${PATHS["$box:$label"]}") kind+=(v)
+    keys+=("$(bind_row "$label"):") vals+=("$(assoc_get PATHS "${box}_${label}")") kind+=(v)
   done
   # One blank line between the groups (Jei) — pushed only when the Paths group
   # actually produced rows, so a box with nothing above it grows no leading gap.
   [[ ${#kind[@]} -gt 0 ]] && { keys+=("") vals+=("") kind+=(s); }
   keys+=("Server") vals+=("") kind+=(g)
-  keys+=("Port:") vals+=("${CFG_PORT[$box]}") kind+=(v)
-  keys+=("Start w Box:") vals+=("$(yn_word "${CFG_BOXSV[$box]:-}")") kind+=(v)
-  keys+=("Start w Host:") vals+=("$(yn_word "${CFG_HSTSV[$box]:-}")") kind+=(v)
+  keys+=("Port:") vals+=("$(assoc_get CFG_PORT "$box")") kind+=(v)
+  keys+=("Start w Box:") vals+=("$(yn_word "$(assoc_get CFG_BOXSV "$box")")") kind+=(v)
+  keys+=("Start w Host:") vals+=("$(yn_word "$(assoc_get CFG_HSTSV "$box")")") kind+=(v)
   # Widest row wins, floored at the banner and capped at the screen. A row that
   # sets the width keeps one space in front of the right border, mirroring the
   # one after the left one.
@@ -351,7 +353,7 @@ MIT_ORDER="data input output workspace"   # reading order of the sentence
 
 mitigation_line() {  # box
   local box=$1
-  local mode=${CFG_MODE[$box]:-} fs cats="" i n got k
+  local mode=$(assoc_get CFG_MODE "$box") fs cats="" i n got k
   local -a labels=()
   got=" ${MIT_LABELS[$box]:-} "
   # Listed in reading order, not in the order the paths happened to be asked.
@@ -362,7 +364,9 @@ mitigation_line() {  # box
   [[ $n -eq 0 ]] && return 0
   [[ -z $mode ]] && mode=$MIT_ALL
   [[ -z $mode ]] && return 0
-  fs=${MIT_FS[$box]:-${CFG_FS[$box]:-unknown}}
+  fs=${MIT_FS[$box]:-}
+  [ -n "$fs" ] || fs=$(assoc_get CFG_FS "$box")
+  [ -n "$fs" ] || fs=unknown
   # One item stands alone, two are joined with "and", three or more take the
   # comma series ("data, input, & output").
   for (( i = 0; i < n; i = i + 1 )); do
@@ -403,7 +407,7 @@ emit_ini() {  # box → writes <box>-halo.ini (distrobox assemble record)
   local box=$1 f base pair label dest vols spell flags data
   f=$(ini_file "$box")
   base=$(basename "$f")     # resolved OUTSIDE the redirect (it names the file)
-  data=${PATHS["$box:program"]}
+  data=$(assoc_get PATHS "${box}_program")
   # dry::skip rather than dry::fs: the write IS this function — forty printf
   # lines into one redirect, with no single command a wrapper could stand in
   # front of. ⚠️ It returns before `exec_file`, which is the status line, so a
@@ -423,7 +427,7 @@ emit_ini() {  # box → writes <box>-halo.ini (distrobox assemble record)
     printf '# Modeled on targets/%s/distrobox.ini (droste-ai-halo repo).\n' "$box"
     printf '# ONE container, two doors: "distrobox enter %s" for an\n' "$(box_ctr "$box")"
     printf '# interactive shell, "podman start %s" to bring the\n' "$(box_ctr "$box")"
-    printf '# service up (the init hook reads %s/%s\n' "${PATHS["$box:config"]}" "$(assoc_get BOX_CFG "$box")"
+    printf '# service up (the init hook reads %s/%s\n' "$(assoc_get PATHS "${box}_config")" "$(assoc_get BOX_CFG "$box")"
     printf '# at every start and launches on the port recorded there).\n'
     # The record of what this installer last answered — read back on the next
     # run as the fallback for <box>.cfg (port, box start) and for the systemd
@@ -432,8 +436,8 @@ emit_ini() {  # box → writes <box>-halo.ini (distrobox assemble record)
     # must keep matching the reader in parse_existing_ini for already-written
     # ini files, so it does NOT carry the script's .sh suffix.
     printf '# droste-setup: port=%s box-start=%s host-boot=%s\n' \
-      "${CFG_PORT[$box]}" "$(yn_word "${CFG_BOXSV[$box]:-}")" \
-      "$(yn_word "${CFG_HSTSV[$box]:-}")"
+      "$(assoc_get CFG_PORT "$box")" "$(yn_word "$(assoc_get CFG_BOXSV "$box")")" \
+      "$(yn_word "$(assoc_get CFG_HSTSV "$box")")"
     printf '\n'
     printf '[%s]\n' "$(box_ctr "$box")"
     printf 'image=%s%s%s\n' "$IMAGE_PREFIX" "$box" "$IMAGE_SUFFIX"
@@ -443,8 +447,8 @@ emit_ini() {  # box → writes <box>-halo.ini (distrobox assemble record)
     # resolver mounts, /dev/fuse enables the fuse-overlayfs fallback,
     # and --env carries the overlay-mitigation mode to the init hook.
     flags="--cap-add sys_admin --device /dev/fuse"
-    case "${CFG_MODE[$box]:-}" in
-      fuse|copy) flags+=" --env DROSTE_OVERLAY_MODE=${CFG_MODE[$box]}" ;;
+    case "$(assoc_get CFG_MODE "$box")" in
+      fuse|copy) flags+=" --env DROSTE_OVERLAY_MODE=$(assoc_get CFG_MODE "$box")" ;;
     esac
     # Graceful-stop stance: podman still SIGKILLs the served process after this
     # timeout (distrobox-init does not forward SIGTERM to it), so the number is
@@ -482,8 +486,8 @@ emit_ini() {  # box → writes <box>-halo.ini (distrobox assemble record)
     # ⚠️ `config` IS a BOX_EXTRA_BIND (it is prompted and summarised like one), so
     # the loop below has to skip it or it would be written twice. That skip is the
     # price of leading with it, and it is cheaper than a second table.
-    vols="$(fs_path "${PATHS["$box:config"]}"):/opt/config"
-    spell="${PATHS["$box:config"]}:/opt/config"
+    vols="$(fs_path "$(assoc_get PATHS "${box}_config")"):/opt/config"
+    spell="$(assoc_get PATHS "${box}_config"):/opt/config"
     vols="$vols $(fs_path "$data"):/opt/program"
     spell="$spell $data:/opt/program"
     # The box's PROGRAM CACHE root, right behind its program dir: the overlay
@@ -492,13 +496,13 @@ emit_ini() {  # box → writes <box>-halo.ini (distrobox assemble record)
     # it as a work dir), so the bind is written here, by name, for every box.
     # ⚠️ THE VENV UPPER LEFT THIS ROOT IN s79. It is under the program dir above,
     # which is the root nothing here ever offers to empty.
-    vols="$vols $(fs_path "${PATHS["$box:pcache"]}"):/opt/program-cache"
-    spell="$spell ${PATHS["$box:pcache"]}:/opt/program-cache"
+    vols="$vols $(fs_path "$(assoc_get PATHS "${box}_pcache")"):/opt/program-cache"
+    spell="$spell $(assoc_get PATHS "${box}_pcache"):/opt/program-cache"
     for pair in $(assoc_get BOX_EXTRA_BINDS "$box"); do
       label=${pair%%:*} dest=${pair#*:}
       [[ $label == config ]] && continue      # already written, above
-      vols="$vols $(fs_path "${PATHS["$box:$label"]}"):$dest"
-      spell="$spell ${PATHS["$box:$label"]}:$dest"
+      vols="$vols $(fs_path "$(assoc_get PATHS "${box}_${label}")"):$dest"
+      spell="$spell $(assoc_get PATHS "${box}_${label}"):$dest"
     done
     # Shared compute cache (MIOpen/Triton/torch/vLLM kernels) — appended into
     # the same value (remove to keep caches per-box).
@@ -779,8 +783,8 @@ write_box_cfg() {  # box → 0 recorded, 1 something could not be recorded
     dry::would "write this box's config files under $(dirname "$f") where they are absent"
     for key in STARTUP_ENABLED PORT; do
       case $key in
-        STARTUP_ENABLED) val=$([[ -n ${CFG_BOXSV[$box]:-} ]] && printf yes || printf no) ;;
-        PORT)            val=${CFG_PORT[$box]} ;;
+        STARTUP_ENABLED) val=$([[ -n "$(assoc_get CFG_BOXSV "$box")" ]] && printf yes || printf no) ;;
+        PORT)            val=$(assoc_get CFG_PORT "$box") ;;
       esac
       dry::would "set $(cfg_name "$box" "$key")=$val in $f"
     done
@@ -801,8 +805,8 @@ write_box_cfg() {  # box → 0 recorded, 1 something could not be recorded
   rm -rf "$tdir" 2>/dev/null || :
   for key in STARTUP_ENABLED PORT; do
     case $key in
-      STARTUP_ENABLED) val=$([[ -n ${CFG_BOXSV[$box]:-} ]] && printf yes || printf no) ;;
-      PORT)            val=${CFG_PORT[$box]} ;;
+      STARTUP_ENABLED) val=$([[ -n "$(assoc_get CFG_BOXSV "$box")" ]] && printf yes || printf no) ;;
+      PORT)            val=$(assoc_get CFG_PORT "$box") ;;
     esac
     name=$(cfg_name "$box" "$key")
     # The example is what a box with NO file would have ended up with, so it

@@ -869,7 +869,8 @@ cfg_write_seeds() {  # box templates-dir → 0 all good, 1 something was not wri
     # The same fallback box_cfg_file uses: PATHS holds what this run answered,
     # EXD_PATH what a previous run recorded. A box that is being KEPT has the
     # second and not the first.
-    spelled=${PATHS["$box:$label"]:-${EXD_PATH["$box:$label"]:-}}
+    spelled=$(assoc_get PATHS "${box}_${label}")
+    [ -n "$spelled" ] || spelled=$(assoc_get EXD_PATH "${box}_${label}")
     if [[ -z $spelled ]]; then
       warn "no host path is known for this box's $label bind $EMD $src was not written"
       rc=1; continue

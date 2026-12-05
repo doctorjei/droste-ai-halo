@@ -91,19 +91,19 @@ set_bind_path() {  # box label [force-prompt]
         ensure_dir "$ANS_PATH" && break
       done
     fi
-    PATHS["$box:$label"]=$ANS_PATH
+    assoc_set PATHS "${box}_${label}" "$ANS_PATH"
     # Modify with the SAME path keeps the mitigation already recorded for it
     # (re-prompts default to current values); a changed path is re-decided.
     # "The SAME path" is a question about DIRECTORIES, so it is asked with
     # same_dir: answering ~/appdata/comfyui where the ini said
     # /home/you/appdata/comfyui has not moved anything and must not re-open the
     # filesystem question.
-    if [[ $label == program && ${ACTION[$box]} == modify && -n "${EXD_MODE[$box]:-}" ]] \
-       && same_dir "$ANS_PATH" "${EXD_PATH["$box:program"]:-}"; then
+    if [[ $label == program && "$(assoc_get ACTION "$box")" == modify ]] && assoc_has EXD_MODE "$box" \
+       && same_dir "$ANS_PATH" "$(assoc_get EXD_PATH "${box}_program")"; then
       probe_fstype "$ANS_PATH"
-      CFG_FS[$box]=$FSTYPE
+      assoc_set CFG_FS "$box" "$FSTYPE"
       if overlay_hostile_fs "$FSTYPE"; then
-        CFG_MODE[$box]=${EXD_MODE[$box]}
+        assoc_set CFG_MODE "$box" "$(assoc_get EXD_MODE "$box")"
         MIT_LABELS[$box]="${MIT_LABELS[$box]:-} $label"
         MIT_FS[$box]=$FSTYPE
       fi
@@ -118,9 +118,9 @@ set_bind_path() {  # box label [force-prompt]
     fi
     break
   done
-  [[ $label == program ]] && CFG_FS[$box]=$FSTYPE
+  [[ $label == program ]] && assoc_set CFG_FS "$box" "$FSTYPE"
   if [[ -n $MIT_MODE ]]; then
-    [[ $label == program ]] && CFG_MODE[$box]=$MIT_MODE
+    [[ $label == program ]] && assoc_set CFG_MODE "$box" "$MIT_MODE"
     # ONE overlay mode per box (P0 choice C). BOTH overlay uppers live on the
     # PROGRAM root since s79, so that root is the one that has to accept an
     # overlay upper — and it is also the one whose answer wins, which is why the
@@ -137,13 +137,13 @@ set_bind_path() {  # box label [force-prompt]
     if [[ $label == pcache ]]; then
       # `if`, not `[[ … ]] &&`: a false test as the last command of a branch is
       # the status of the whole compound, and this script runs under `set -e`.
-      if [[ -z ${CFG_MODE[$box]:-} ]]; then CFG_MODE[$box]=$MIT_MODE; fi
+      if [[ -z "$(assoc_get CFG_MODE "$box")" ]]; then assoc_set CFG_MODE "$box" "$MIT_MODE"; fi
     else
       MIT_LABELS[$box]="${MIT_LABELS[$box]:-} $label"
       MIT_FS[$box]=$FSTYPE
     fi
   elif [[ $label == program ]]; then
-    CFG_MODE[$box]=""
+    assoc_set CFG_MODE "$box" ""
   fi
   # A program cache that just moved leaves a directory behind. Asked HERE, not
   # in the box's move pass: caches are never offered a move (they regenerate),
@@ -229,9 +229,9 @@ pcache_wipe_safe() {  # dir → 0 when nothing else in this install is that dir
   [[ -n $COMPUTE_CACHE ]] && same_dir "$dir" "$COMPUTE_CACHE" && return 1
   [[ -n $HF_CACHE ]] && same_dir "$dir" "$HF_CACHE" && return 1
   [[ -n $MODELS_DIR ]] && same_dir "$dir" "$MODELS_DIR" && return 1
-  for key in "${!PATHS[@]}"; do
-    [[ ${key##*:} == pcache ]] && continue
-    same_dir "${PATHS[$key]}" "$dir" && return 1
+  for key in $(assoc_keys PATHS); do
+    [[ ${key##*_} == pcache ]] && continue
+    same_dir "$(assoc_get PATHS "$key")" "$dir" && return 1
   done
   return 0
 }
@@ -242,7 +242,7 @@ pcache_wipe_safe() {  # dir → 0 when nothing else in this install is that dir
 # be asking about the wrong directory.
 stale_clearable() {  # box → 0 when the box has stale caches this may clear
   local box=$1
-  local dir=${PATHS["$box:pcache"]:-}
+  local dir=$(assoc_get PATHS "${box}_pcache")
   stale_pcache "$box" "$dir" || return 1
   pcache_wipe_safe "$dir" && return 0
   warn "$dir holds more than $(assoc_get BOX_NAME "$box")'s caches $EMD left alone"
@@ -270,7 +270,7 @@ stale_clearable() {  # box → 0 when the box has stale caches this may clear
 # became nothing while the run finished green.
 clear_pcache() {  # box → 0 cleared, 1 declined
   local box=$1
-  local dir=${PATHS["$box:pcache"]:-} p real
+  local dir=$(assoc_get PATHS "${box}_pcache") p real
   stale_clearable "$box" || return 0
   if [[ $(box_state "$box") == ACTIVE ]]; then
     say "$(box_ctr "$box") is running, so its caches were left alone"
@@ -365,7 +365,7 @@ sweep_overlay_debris() {  # box
   local -a debris=()
   for pair in $(assoc_get BOX_OVERLAY_UPPERS "$box"); do
     label=${pair%%:*} rel=${pair#*:}
-    root=${PATHS["$box:$label"]:-}
+    root=$(assoc_get PATHS "${box}_${label}")
     [[ -n $root ]] || continue
     # fs_path AT THE BOUNDARY AND NOWHERE ELSE: the glob, the tests and the
     # removal are the kernel's business; the stored spelling stays stored.
@@ -453,11 +453,11 @@ report_moved_uppers() {  # box
     # The upper's OWN directory is the first component of the installation-level
     # path the table records — `venv/lib/python*/site-packages` names `venv`.
     up=${rel%%/*}
-    new=${PATHS["$box:$label"]:-}
+    new=$(assoc_get PATHS "${box}_${label}")
     [[ -n $new ]] || continue
     was=$(assoc_get OVERLAY_UPPER_WAS "$label")
     [[ -n $was ]] || continue
-    old=${EXD_PATH["$box:$was"]:-}
+    old=$(assoc_get EXD_PATH "${box}_${was}")
     [[ -n $old ]] || continue
     same_dir "$old/$up" "$new/$up" && continue
     dir_has_content "$old/$up" || continue
@@ -494,7 +494,7 @@ report_retired_configs() {  # box
   [[ -n $cfg ]] || return 0
   old=$(box_retired_cfg_dir "$box")
   [[ -n $old ]] || return 0
-  new=${PATHS["$box:config"]:-}
+  new=$(assoc_get PATHS "${box}_config")
   [[ -n $new ]] || return 0
   same_dir "$old" "$new" && return 0
   [[ -f "$(fs_path "$old")/$cfg" ]] || return 0
@@ -536,7 +536,7 @@ stale_cache_offer() {  # box
     ask_yn_caution "Stale caches cause unpredictable behavior." "Clear stale caches" Y
     [[ $ANS_YN -eq 1 ]] || return 0
   fi
-  CLEAR_WANT[$box]=1
+  assoc_set CLEAR_WANT "$box" 1
   return 0
 }
 
@@ -552,8 +552,8 @@ clear_pending() {  # box → 0 when a consented clear is still outstanding
   # ⚠️ That is not a style point — it would have made this function answer "no
   # consent outstanding" always, which is the exact defect it exists to close.
   local box=$1
-  local dir=${PATHS["$box:pcache"]:-}
-  [[ ${CLEAR_WANT[$box]:-0} -eq 1 ]] || return 1
+  local dir=$(assoc_get PATHS "${box}_pcache")
+  [ "$(assoc_get CLEAR_WANT "$box")" = 1 ] || return 1
   stale_pcache "$box" "$dir" || return 1
   pcache_wipe_safe "$dir" || return 1
   return 0
@@ -736,10 +736,13 @@ merge_into() {  # src dst → 0 when every entry landed
 # the sentence the move question opens with, so it names the place the user just
 # chose, not the one this bind is being compared against.
 family_place() {  # box label → path
+  local d
   case "$2" in
     program) data_root ;;
     pcache)  pcache_root ;;
-    *)       printf '%s' "${PATHS["$1:program"]:-$(data_root)/$1}" ;;
+    *)       d=$(assoc_get PATHS "${1}_program")
+             [ -n "$d" ] || d=$(data_root)/$1
+             printf '%s' "$d" ;;
   esac
 }
 
@@ -809,7 +812,7 @@ dir_within() {  # inner outer → 0 when inner is at or below outer
 # and the running-box refusal.
 relocate_pcache() {  # box new
   local box=$1 new=$2 old
-  old=${EXD_PATH["$box:pcache"]:-}
+  old=$(assoc_get EXD_PATH "${box}_pcache")
   [[ -n $old ]] || return 0
   same_dir "$old" "$new" && return 0
   old_pcache_offer "$box" "$old"
@@ -901,7 +904,7 @@ RELOC_MOVED=0
 relocatable() {  # box label new → 0 when the move pass will handle it
   local box=$1 label=$2 new=$3 old
   [[ $label != pcache ]] || return 1
-  old=${EXD_PATH["$box:$label"]:-}
+  old=$(assoc_get EXD_PATH "${box}_${label}")
   [[ -n $old ]] || return 1
   same_dir "$old" "$new" && return 1
   dir_has_content "$old" || return 1
@@ -967,12 +970,12 @@ common_parent() {  # path... → the shared parent, or ""
 # while it was pointed somewhere else was answering a different question.
 revert_path() {  # box label old
   local box=$1 label=$2 old=$3
-  PATHS["$box:$label"]=$old
+  assoc_set PATHS "${box}_${label}" "$old"
   [[ $label == program ]] || return 0
   probe_fstype "$old"
-  CFG_FS[$box]=$FSTYPE
-  if [[ -n "${EXD_MODE[$box]:-}" ]] && overlay_hostile_fs "$FSTYPE"; then
-    CFG_MODE[$box]=${EXD_MODE[$box]}
+  assoc_set CFG_FS "$box" "$FSTYPE"
+  if assoc_has EXD_MODE "$box" && overlay_hostile_fs "$FSTYPE"; then
+    assoc_set CFG_MODE "$box" "$(assoc_get EXD_MODE "$box")"
   fi
   return 0
 }
@@ -1074,8 +1077,8 @@ relocate_box() {  # box
   # read them from? Spelling never decides this: ~/appdata/comfyui and
   # /home/you/appdata/comfyui are one directory.
   for label in "${scope[@]}"; do
-    old=${EXD_PATH["$box:$label"]:-}
-    new=${PATHS["$box:$label"]:-}
+    old=$(assoc_get EXD_PATH "${box}_${label}")
+    new=$(assoc_get PATHS "${box}_${label}")
     [[ -n $old && -n $new ]] || continue
     # THE PRE-s41 LAYOUT WALKS INTO THIS: a box whose data dir IS <base>/<box>
     # derives <base>/<box>/program, which is INSIDE it — and `mv` refuses to
@@ -1317,17 +1320,17 @@ relocate_box() {  # box
   #     box (whose PATHS are seeded straight from EXD_PATH) never gets past here
   #   · it has content → otherwise there is nothing to decide about
   for label in "${scope[@]}"; do
-    new=${PATHS["$box:$label"]:-}
+    new=$(assoc_get PATHS "${box}_${label}")
     [[ -n $new ]] || continue
     if [[ ${A_MOVE[$label]:-0} -eq 1 ]]; then continue; fi
-    old=${EXD_PATH["$box:$label"]:-}
+    old=$(assoc_get EXD_PATH "${box}_${label}")
     if [[ -n $old ]] && same_dir "$old" "$new"; then continue; fi
     dir_has_content "$new" || continue
     b2+=("$label")
   done
   if [[ ${#b2[@]} -gt 0 ]]; then
     bpaths=()
-    for label in "${b2[@]}"; do bpaths+=("${PATHS["$box:$label"]}"); done
+    for label in "${b2[@]}"; do bpaths+=("$(assoc_get PATHS "${box}_${label}")"); done
     # ❓ OPEN IN THE PLAN, decided here the way a carried MOVE already goes and
     # FLAGGED FOR JEI: a box whose answer an earlier "all boxes" already gave is
     # asked nothing, so the block that sets that question up "all becomes
@@ -1377,7 +1380,7 @@ relocate_box() {  # box
       else
         disc_hdr "There are existing files at new path(s):"
         for label in "${b2[@]}"; do
-          disc_row "$box $(leaf_word "$label"): ${PATHS["$box:$label"]}"
+          disc_row "$box $(leaf_word "$label"): $(assoc_get PATHS "${box}_${label}")"
         done
       fi
       say ""
@@ -1520,7 +1523,7 @@ relocate_box() {  # box
   # that no further answer can abandon them, and only where nothing else (a
   # move, or the path having been there all along) has already made them.
   for label in ${mkq[@]+"${mkq[@]}"}; do
-    new=${PATHS["$box:$label"]:-}
+    new=$(assoc_get PATHS "${box}_${label}")
     [[ -n $new ]] || continue
     [[ -d $(fs_path "$new") ]] && continue
     ensure_dir "$new" || :

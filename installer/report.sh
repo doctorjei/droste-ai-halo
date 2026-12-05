@@ -11,7 +11,7 @@ tuish_need ui existing paths emit
 # shellcheck disable=SC2016
 write_notes() {
   # $f is the spelling; only the redirect resolves it.
-  local f=$EMIT_DIR/NOTES.md box port bs hs conf data pcache note
+  local f=$EMIT_DIR/NOTES.md box port bs hs conf data pcache note d fs input output
   # 🚨 FOUND BY RUNNING THE DRY RUN, NOT BY READING IT. The static half of
   # check-installer-dryrun.sh had dropped redirect detection to kill a wave of
   # false positives, and this file is written by a `} > "$f"` — so the first
@@ -50,9 +50,15 @@ write_notes() {
       # the ini does not carry. The config column is the one a reader needs most
       # on such a box — it is where their settings will live from now on, and it
       # is not where they are today.
-      conf="${PATHS["$box:config"]:-${EXD_PATH["$box:config"]:-?}}"
-      data="${PATHS["$box:program"]:-${EXD_PATH["$box:program"]:-?}}"
-      pcache="${PATHS["$box:pcache"]:-${EXD_PATH["$box:pcache"]:-?}}"
+      conf=$(assoc_get PATHS "${box}_config")
+      [ -n "$conf" ] || conf=$(assoc_get EXD_PATH "${box}_config")
+      [ -n "$conf" ] || conf='?'
+      data=$(assoc_get PATHS "${box}_program")
+      [ -n "$data" ] || data=$(assoc_get EXD_PATH "${box}_program")
+      [ -n "$data" ] || data='?'
+      pcache=$(assoc_get PATHS "${box}_pcache")
+      [ -n "$pcache" ] || pcache=$(assoc_get EXD_PATH "${box}_pcache")
+      [ -n "$pcache" ] || pcache='?'
       printf '| %s | %s | %s | %s | %s | %s | %s |\n' \
         "$box" "$bs" "$hs" "$port" "$conf" "$data" "$pcache"
     done
@@ -147,7 +153,9 @@ write_notes() {
     printf 'BINDS — these boxes share the host network, so nothing is remapped.\n'
     printf 'Yours, from the answers you gave this run:\n\n'
     for box in "${SELECTED[@]}"; do
-      conf="${PATHS["$box:config"]:-${EXD_PATH["$box:config"]:-<config-dir>}}"
+      conf=$(assoc_get PATHS "${box}_config")
+      [ -n "$conf" ] || conf=$(assoc_get EXD_PATH "${box}_config")
+      [ -n "$conf" ] || conf='<config-dir>'
       printf '    %s/%s\n' "$conf" "$(assoc_get BOX_CFG "$box")"
       printf '      DROSTE_%s_STARTUP_ENABLED=%s\n' \
         "$(assoc_get BOX_APP "$box")" "$(yn_word "$(box_boxsv "$box")")"
@@ -205,7 +213,9 @@ write_notes() {
       # Every path named in this block is a CONFIG file, so it is the config dir
       # that is resolved here — the program dir holds nothing anyone is told to
       # open before a first run.
-      data="${PATHS["$box:config"]:-${EXD_PATH["$box:config"]:-<config-dir>}}"
+      data=$(assoc_get PATHS "${box}_config")
+      [ -n "$data" ] || data=$(assoc_get EXD_PATH "${box}_config")
+      [ -n "$data" ] || data='<config-dir>'
       port=$(box_port_disp "$box")
       printf '\n### %s — %s\n\n' "$box" "$(assoc_get BOX_PITCH "$box")"
       # S2b — said HERE because the step log is not a surface anybody reads. The
@@ -230,9 +240,14 @@ write_notes() {
           printf -- '- Web UI: http://localhost:%s.\n' "$port"
           printf -- '- Models are scanned from the shared HF cache (+ /opt/models)\n'
           printf '  at every start; new downloads appear in the pickers.\n'
+          input=$(assoc_get PATHS "${box}_input")
+          [ -n "$input" ] || input=$(assoc_get EXD_PATH "${box}_input")
+          [ -n "$input" ] || input='?'
+          output=$(assoc_get PATHS "${box}_output")
+          [ -n "$output" ] || output=$(assoc_get EXD_PATH "${box}_output")
+          [ -n "$output" ] || output='?'
           printf -- '- Your work dirs: input `%s`, output `%s`.\n' \
-            "${PATHS["$box:input"]:-${EXD_PATH["$box:input"]:-?}}" \
-            "${PATHS["$box:output"]:-${EXD_PATH["$box:output"]:-?}}"
+            "$input" "$output"
           ;;
         llama)
           printf -- '- BEFORE first use: edit `%s/llama.cfg` and set\n' "$data"
@@ -265,8 +280,10 @@ write_notes() {
           printf "    podman exec %s grep -o 'token=[0-9a-f]*' /opt/program/logs/finetuning-serve.log | tail -1\n" \
             "$(box_ctr finetuning)"
           printf -- '- Notebooks + trained adapters live in your workspace:\n'
-          printf '  `%s`.\n' \
-            "${PATHS["$box:workspace"]:-${EXD_PATH["$box:workspace"]:-?}}"
+          d=$(assoc_get PATHS "${box}_workspace")
+          [ -n "$d" ] || d=$(assoc_get EXD_PATH "${box}_workspace")
+          [ -n "$d" ] || d='?'
+          printf '  `%s`.\n' "$d"
           ;;
       esac
     done
@@ -320,16 +337,17 @@ write_notes() {
       "$([[ $ROOTLESS -eq 1 ]] && echo ' (rootless)')"
     for box in "${CONFIGURE[@]}"; do
       note=""
-      case "${CFG_MODE[$box]:-}" in
-        fuse) note="fs=${CFG_FS[$box]} → DROSTE_OVERLAY_MODE=fuse + /dev/fuse" ;;
-        copy) note="fs=${CFG_FS[$box]} → DROSTE_OVERLAY_MODE=copy" ;;
-        ignore) note="fs=${CFG_FS[$box]} → IGNORED (box will fail on start!)" ;;
-        *) note="fs=${CFG_FS[$box]:-?} (kernel overlayfs OK)" ;;
+      fs=$(assoc_get CFG_FS "$box")
+      case "$(assoc_get CFG_MODE "$box")" in
+        fuse) note="fs=$fs → DROSTE_OVERLAY_MODE=fuse + /dev/fuse" ;;
+        copy) note="fs=$fs → DROSTE_OVERLAY_MODE=copy" ;;
+        ignore) note="fs=$fs → IGNORED (box will fail on start!)" ;;
+        *) note="fs=${fs:-?} (kernel overlayfs OK)" ;;
       esac
       printf -- '- %s: port=%s, box-start=%s, host-boot=%s, config=`%s`, program=`%s`, cache=`%s`, %s.%s\n' \
-        "$box" "${CFG_PORT[$box]}" "$(yn_word "${CFG_BOXSV[$box]:-}")" \
-        "$(yn_word "${CFG_HSTSV[$box]:-}")" "${PATHS["$box:config"]}" \
-        "${PATHS["$box:program"]}" "${PATHS["$box:pcache"]}" "$note" \
+        "$box" "$(assoc_get CFG_PORT "$box")" "$(yn_word "$(assoc_get CFG_BOXSV "$box")")" \
+        "$(yn_word "$(assoc_get CFG_HSTSV "$box")")" "$(assoc_get PATHS "${box}_config")" \
+        "$(assoc_get PATHS "${box}_program")" "$(assoc_get PATHS "${box}_pcache")" "$note" \
         "$(printf ' Settings: %s.' "$(assoc_get BOX_CFG "$box")")$([[ -n $(assoc_get BOX_CFG_EXTRA "$box") ]] \
            && printf ' Also seeded: %s.' "$(assoc_get BOX_CFG_EXTRA "$box")")"
     done
@@ -348,20 +366,23 @@ write_notes() {
 
 # ── Status dashboard ─────────────────────────────────────────────────────────
 box_port_disp() {
-  local box=$1
-  printf '%s' "${CFG_PORT[$box]:-${EXD_PORT[$box]:--}}"
+  local box=$1 d
+  d=$(assoc_get CFG_PORT "$box")
+  [ -n "$d" ] || d=$(assoc_get EXD_PORT "$box")
+  [ -n "$d" ] || d='-'
+  printf '%s' "$d"
 }
 # The two toggles, from this run's answers when there are any (configured or
 # hydrated-keep boxes both have them) and from detection otherwise.
 box_boxsv() {
   local box=$1
-  if [[ -n "${CFG_PORT[$box]:-}" ]]; then printf '%s' "${CFG_BOXSV[$box]:-}"
-  else printf '%s' "${EXD_BOXSV[$box]:-}"; fi
+  if assoc_has CFG_PORT "$box"; then printf '%s' "$(assoc_get CFG_BOXSV "$box")"
+  else printf '%s' "$(assoc_get EXD_BOXSV "$box")"; fi
 }
 box_hstsv() {
   local box=$1
-  if [[ -n "${CFG_PORT[$box]:-}" ]]; then printf '%s' "${CFG_HSTSV[$box]:-}"
-  else printf '%s' "${EXD_HSTSV[$box]:-}"; fi
+  if assoc_has CFG_PORT "$box"; then printf '%s' "$(assoc_get CFG_HSTSV "$box")"
+  else printf '%s' "$(assoc_get EXD_HSTSV "$box")"; fi
 }
 
 # The table geometry:
@@ -505,8 +526,10 @@ dash_table() {   # with-on(0|1)
     # that no longer exists, and one that would have had to be re-typed here
     # every time a root moved. path_derived answers from the roots this run
     # actually settled, so the note names a directory the box will really read.
-    data="${PATHS["$box:program"]:-${EXD_PATH["$box:program"]:-}}"
-    conf="${PATHS["$box:config"]:-${EXD_PATH["$box:config"]:-}}"
+    data=$(assoc_get PATHS "${box}_program")
+    [ -n "$data" ] || data=$(assoc_get EXD_PATH "${box}_program")
+    conf=$(assoc_get PATHS "${box}_config")
+    [ -n "$conf" ] || conf=$(assoc_get EXD_PATH "${box}_config")
     [[ -n $data ]] || data=$(path_derived "$box" program)
     [[ -n $conf ]] || conf=$(path_derived "$box" config)
     note=$(assoc_get BOX_NOTE "$box")
@@ -580,7 +603,7 @@ dash_recreate() {   # title
 dash_outstanding() {
   local box first=1
   for box in "${SELECTED[@]}"; do
-    [[ ${CLEAR_UNDONE[$box]:-0} -eq 1 ]] || continue
+    [ "$(assoc_get CLEAR_UNDONE "$box")" = 1 ] || continue
     if [[ $first -eq 1 ]]; then
       first=0
       printf '%s%s%s\n' "$C_NOTB" "Still outstanding:" "$RESET"

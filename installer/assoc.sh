@@ -14,6 +14,7 @@
 #   assoc_set MAP KEY VALUE   store; rc 0 / 1 (bad key)
 #   assoc_get MAP KEY         print the value ('' when unset); rc 0 / 1
 #   assoc_has MAP KEY         rc 0 when the key holds a non-empty value
+#   assoc_keys MAP            print the map's keys, space-delimited ('' when none)
 #
 # MAP is always a literal identifier at the call site (BOX_NAME, ACTION, …).
 # KEY is a box name, or a "box:label" spelling with `:` / `-` encoded to `_`.
@@ -23,7 +24,19 @@ _tuish_assoc_loaded=1
 assoc_set () {  # map key value
   case "$2" in ''|*[!a-zA-Z0-9_]*) return 1;; esac
   eval "$1_$2=\$3"
+  # Register the key for enumeration (assoc_keys): a per-map, space-delimited
+  # list, deduped, so a key re-set is not enumerated twice. palette.sh's
+  # `_palette_names` idiom, per-map because the map name is a parameter.
+  eval "_assoc_reg=\"\${_assoc_keys_$1:-}\""
+  case " $_assoc_reg " in
+    *" $2 "*) ;;
+    *) _assoc_reg="$_assoc_reg $2"; eval "_assoc_keys_$1=\"\$_assoc_reg\"" ;;
+  esac
   return 0
+}
+
+assoc_keys () {  # map → prints its keys, space-delimited ('' when none)
+  eval "printf '%s' \"\${_assoc_keys_$1:-}\""
 }
 
 assoc_get () {  # map key → prints value ('' when unset)

@@ -41,8 +41,9 @@ path_derived() {  # box label → derived path
     # program path typed somewhere unexpected still takes config, input and
     # output along with it, which is what the old code did back when they lived
     # inside it.
-    if [[ -n "${PATHS["$box:program"]:-}" ]]; then
-      root=${PATHS["$box:program"]%/*}
+    if assoc_has PATHS "${box}_program"; then
+      root=$(assoc_get PATHS "${box}_program")
+      root=${root%/*}
     else
       root=$(data_root)/$box
     fi
@@ -61,8 +62,8 @@ path_derived() {  # box label → derived path
 # here may be handed to the filesystem without fs_path.
 path_default() {  # box label → default path (existing value > family base)
   local box=$1 label=$2
-  if [[ ${ACTION[$box]} == modify && -n "${EXD_PATH["$box:$label"]:-}" ]]; then
-    printf '%s' "${EXD_PATH["$box:$label"]}"
+  if [[ "$(assoc_get ACTION "$box")" == modify ]] && assoc_has EXD_PATH "${box}_${label}"; then
+    printf '%s' "$(assoc_get EXD_PATH "${box}_${label}")"
     return 0
   fi
   path_derived "$box" "$label"
@@ -105,7 +106,7 @@ dest_to_label() {  # box dest → label ("" if unknown)
 # PATHS holds where THIS run will. On a fresh box there is no answer and there is
 # nothing to have been left behind, which is the same thing.
 box_retired_cfg_dir() {  # box → path ("" when no previous run recorded one)
-  printf '%s' "${EXD_PATH["$1:program"]:-}"
+  printf '%s' "$(assoc_get EXD_PATH "${1}_program")"
 }
 
 # The label as the note says it out loud, DERIVED from BIND_TITLE: a leaf is
@@ -199,10 +200,10 @@ box_state() {  # box → ACTIVE|STOPPED|none|UNKNOWN
     fi
   fi
   if [[ -z $state ]]; then
-    if [[ -n "${SESSION_STATE[$box]:-}" ]]; then
-      printf '%s' "${SESSION_STATE[$box]}"
-    elif [[ -n "${EX_CTR[$box]:-}" ]]; then
-      [[ ${EX_CTR[$box]} == running ]] && printf 'ACTIVE' || printf 'STOPPED'
+    if assoc_has SESSION_STATE "$box"; then
+      printf '%s' "$(assoc_get SESSION_STATE "$box")"
+    elif assoc_has EX_CTR "$box"; then
+      [[ "$(assoc_get EX_CTR "$box")" == running ]] && printf 'ACTIVE' || printf 'STOPPED'
     elif [[ $asked -eq 1 ]]; then
       printf 'none'
     else

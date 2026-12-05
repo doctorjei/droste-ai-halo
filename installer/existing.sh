@@ -21,7 +21,9 @@ unit_file() { printf '%s/.config/systemd/user/%s' "$HOME" "$(unit_name "$1")"; }
 # directory that has never held a config file — which is precisely the case
 # report_retired_configs and cfg_write_seeds' retired-path guard exist for.
 box_cfg_file() {  # box → path ("" when the config dir is not known yet)
-  local d=${PATHS["$1:config"]:-${EXD_PATH["$1:config"]:-}}
+  local d
+  d=$(assoc_get PATHS "${1}_config")
+  [ -n "$d" ] || d=$(assoc_get EXD_PATH "${1}_config")
   [[ -n $d ]] && printf '%s/%s' "$d" "$(assoc_get BOX_CFG "$1")"
 }
 
@@ -85,14 +87,14 @@ parse_existing_ini() {  # box
       done
     elif [[ $line =~ DROSTE_OVERLAY_MODE=([a-z]+) ]]; then
       # additional_flags carries --env DROSTE_OVERLAY_MODE=<mode>.
-      EXD_MODE[$box]=${BASH_REMATCH[1]}
+      assoc_set EXD_MODE "$box" "${BASH_REMATCH[1]}"
     elif [[ $line =~ ^#[[:space:]]*droste-setup:[[:space:]]*port=([0-9]+)[[:space:]]+box-start=([a-z]+)[[:space:]]+host-boot=([a-z]+) ]]; then
       # The record line emit_ini writes: what THIS installer last answered. It
       # is the fallback for the two live sources below (<box>.cfg + systemd),
       # which are what the user may have changed by hand since.
-      EXD_PORT[$box]=${BASH_REMATCH[1]}
-      [[ ${BASH_REMATCH[2]} == yes ]] && EXD_BOXSV[$box]=1
-      [[ ${BASH_REMATCH[3]} == yes ]] && EXD_HSTSV[$box]=1
+      assoc_set EXD_PORT "$box" "${BASH_REMATCH[1]}"
+      [[ ${BASH_REMATCH[2]} == yes ]] && assoc_set EXD_BOXSV "$box" 1
+      [[ ${BASH_REMATCH[3]} == yes ]] && assoc_set EXD_HSTSV "$box" 1
     fi
   done < "$f"
   # Reconcile: the value comes from volume=, the spelling from the comment when
@@ -103,7 +105,7 @@ parse_existing_ini() {  # box
     if [[ -n "${spelled[$label]:-}" ]] && same_dir "${spelled[$label]}" "$src"; then
       src=${spelled[$label]}
     fi
-    EXD_PATH["$box:$label"]=$(abs_path "$src")
+    assoc_set EXD_PATH "${box}_${label}" "$(abs_path "$src")"
   done
   return 0
 }
@@ -151,12 +153,12 @@ parse_box_cfg() {  # box
   v=$(cfg_get "$(cfg_name "$box" STARTUP_ENABLED)" "$f")
   if [[ -n $v ]]; then
     case "${v,,}" in
-      1|true|yes|on) EXD_BOXSV[$box]=1 ;;
-      *)             EXD_BOXSV[$box]="" ;;
+      1|true|yes|on) assoc_set EXD_BOXSV "$box" 1 ;;
+      *)             assoc_set EXD_BOXSV "$box" "" ;;
     esac
   fi
   v=$(cfg_get "$(cfg_name "$box" PORT)" "$f")
-  [[ $v =~ ^[0-9]+$ ]] && EXD_PORT[$box]=$v
+  [[ $v =~ ^[0-9]+$ ]] && assoc_set EXD_PORT "$box" "$v"
   return 0
 }
 
@@ -167,9 +169,9 @@ parse_host_unit() {  # box
   local box=$1
   command -v systemctl >/dev/null 2>&1 || return 0
   if systemctl --user is-enabled "$(unit_name "$box")" >/dev/null 2>&1; then
-    EXD_HSTSV[$box]=1
+    assoc_set EXD_HSTSV "$box" 1
   elif [[ ! -f $(unit_file "$box") ]]; then
-    EXD_HSTSV[$box]=""
+    assoc_set EXD_HSTSV "$box" ""
   fi
   return 0
 }
@@ -177,11 +179,11 @@ parse_host_unit() {  # box
 detect_existing() {
   local box state
   for box in "${BOXES[@]}"; do
-    [[ -f $(fs_path "$(ini_file "$box")") ]] && EX_INI[$box]=1
+    [[ -f $(fs_path "$(ini_file "$box")") ]] && assoc_set EX_INI "$box" 1
     if [[ -n $RUNTIME ]]; then
       state=$("$RUNTIME" ps -a --filter "name=^$(box_ctr "$box")\$" \
               --format '{{.State}}' 2>/dev/null | head -n1) || state=""
-      [[ -n $state ]] && EX_CTR[$box]=$state
+      [[ -n $state ]] && assoc_set EX_CTR "$box" "$state"
     fi
     # ini FIRST: it is what says where the data dir (hence <box>.cfg) is.
     parse_existing_ini "$box"
@@ -198,7 +200,7 @@ detected_block() {
   local box
   local -a ini=()
   for box in "${BOXES[@]}"; do
-    [[ -n "${EX_INI[$box]:-}" ]] && ini+=("$box")
+    assoc_has EX_INI "$box" && ini+=("$box")
   done
   [[ ${#ini[@]} -eq 0 ]] && return 0
   say ""

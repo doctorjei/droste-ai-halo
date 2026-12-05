@@ -134,7 +134,7 @@ box_options() {  # box-with-settings...
   local box letters="Krm" choice all=1 act pl
   CONFIGURE=()
   KEEP=()
-  for box in "${SELECTED[@]}"; do ACTION[$box]=""; done
+  for box in "${SELECTED[@]}"; do assoc_set ACTION "$box" ""; done
   if [[ ${#have[@]} -gt 0 ]]; then
     say ""
     printf '  %s%s%s\n' "$C_HDR" "Box Options" "$RESET"
@@ -150,7 +150,7 @@ box_options() {  # box-with-settings...
     fi
     if [[ $all -eq 1 ]]; then
       act=$(action_of "$choice")
-      for box in "${have[@]}"; do ACTION[$box]=$act; done
+      for box in "${have[@]}"; do assoc_set ACTION "$box" "$act"; done
       say ""
       if [[ ${#have[@]} -eq 1 ]]; then
         printf '  %s%s %s%s-halo%s settings%s.%s\n' "$C_TEXT" "$(action_verb "$act")" \
@@ -165,22 +165,22 @@ box_options() {  # box-with-settings...
       # answer (it is not asked again); only the REMAINING selected boxes are
       # prompted, each defaulting to that first answer.
       pl="${choice^}${letters//[$choice${choice^}]/}"
-      ACTION[${have[0]}]=$(action_of "$choice")
+      assoc_set ACTION "${have[0]}" "$(action_of "$choice")"
       for box in "${have[@]:1}"; do
         ask_choice "Please indicate how to proceed for $box [$(kmr_cluster "$choice")]" "$pl"
-        ACTION[$box]=$(action_of "$ANS_CH")
+        assoc_set ACTION "$box" "$(action_of "$ANS_CH")"
       done
       say ""
       for box in "${have[@]}"; do
-        act=${ACTION[$box]}
+        act=$(assoc_get ACTION "$box")
         printf '  %s%s %s%s%s settings%s.%s\n' "$C_TEXT" "$(action_verb "$act")" \
           "$C_DETN" "$box-halo" "$C_TEXT" "$(action_tail "$act")" "$RESET"
       done
     fi
   fi
   for box in "${SELECTED[@]}"; do
-    [[ -n "${ACTION[$box]}" ]] || ACTION[$box]=new
-    case "${ACTION[$box]}" in
+    [[ -n "$(assoc_get ACTION "$box")" ]] || assoc_set ACTION "$box" new
+    case "$(assoc_get ACTION "$box")" in
       keep) KEEP+=("$box") ;;
       *)    CONFIGURE+=("$box") ;;
     esac
@@ -197,7 +197,7 @@ existing_settings() {
   local box
   local -a haveset=()
   for box in "${SELECTED[@]}"; do
-    [[ -n "${EX_INI[$box]:-}" ]] && haveset+=("$box")
+    assoc_has EX_INI "$box" && haveset+=("$box")
   done
   # The SECTION is drawn only when a selected box has settings to ask about.
   # box_options runs EITHER WAY: besides the K/m/r question it is what sorts
@@ -211,27 +211,31 @@ existing_settings() {
 # Populate a kept box's CFG_*/PATHS from its parsed existing files so the build
 # ladder (pull/create/start) and the dashboard/notes work without re-asking.
 hydrate_keep() {  # box
-  local box=$1 pair label
-  CFG_PORT[$box]=${EXD_PORT[$box]:-$(assoc_get BOX_HOST_PORT "$box")}
-  CFG_BOXSV[$box]=${EXD_BOXSV[$box]:-}
-  CFG_HSTSV[$box]=${EXD_HSTSV[$box]:-}
-  CFG_MODE[$box]=${EXD_MODE[$box]:-}
-  CFG_FS[$box]=${CFG_FS[$box]:-?}
-  [[ -n "${EXD_PATH["$box:program"]:-}" ]] && PATHS["$box:program"]=${EXD_PATH["$box:program"]}
+  local box=$1 pair label d
+  d=$(assoc_get EXD_PORT "$box")
+  [ -n "$d" ] || d=$(assoc_get BOX_HOST_PORT "$box")
+  assoc_set CFG_PORT "$box" "$d"
+  assoc_set CFG_BOXSV "$box" "$(assoc_get EXD_BOXSV "$box")"
+  assoc_set CFG_HSTSV "$box" "$(assoc_get EXD_HSTSV "$box")"
+  assoc_set CFG_MODE "$box" "$(assoc_get EXD_MODE "$box")"
+  d=$(assoc_get CFG_FS "$box")
+  [ -n "$d" ] || d='?'
+  assoc_set CFG_FS "$box" "$d"
+  assoc_has EXD_PATH "${box}_program" && assoc_set PATHS "${box}_program" "$(assoc_get EXD_PATH "${box}_program")"
   # The program-cache root gets the same treatment as the program one: it is not a
   # BOX_EXTRA_BIND (emit_ini writes its bind on its own), so the loop below
   # would never reach it, and a kept box that cannot name its cache dir cannot
   # be described in NOTES/the dashboard. An ini from before s38 records none,
   # and the box keeps the factory path.
-  [[ -n "${EXD_PATH["$box:pcache"]:-}" ]] && PATHS["$box:pcache"]=${EXD_PATH["$box:pcache"]}
+  assoc_has EXD_PATH "${box}_pcache" && assoc_set PATHS "${box}_pcache" "$(assoc_get EXD_PATH "${box}_pcache")"
   for pair in $(assoc_get BOX_EXTRA_BINDS "$box"); do
     label=${pair%%:*}
-    [[ -n "${EXD_PATH["$box:$label"]:-}" ]] && PATHS["$box:$label"]=${EXD_PATH["$box:$label"]}
+    assoc_has EXD_PATH "${box}_${label}" && assoc_set PATHS "${box}_${label}" "$(assoc_get EXD_PATH "${box}_${label}")"
   done
   # Shared dirs, so a kept box can still describe itself in NOTES/the dashboard.
-  [[ -z $HF_CACHE      && -n "${EXD_PATH["$box:hf"]:-}" ]]     && HF_CACHE=${EXD_PATH["$box:hf"]}
-  [[ -z $COMPUTE_CACHE && -n "${EXD_PATH["$box:caches"]:-}" ]] && COMPUTE_CACHE=${EXD_PATH["$box:caches"]}
-  [[ -z $MODELS_DIR    && -n "${EXD_PATH["$box:models"]:-}" ]] && MODELS_DIR=${EXD_PATH["$box:models"]}
+  [[ -z $HF_CACHE      ]] && assoc_has EXD_PATH "${box}_hf"     && HF_CACHE=$(assoc_get EXD_PATH "${box}_hf")
+  [[ -z $COMPUTE_CACHE ]] && assoc_has EXD_PATH "${box}_caches" && COMPUTE_CACHE=$(assoc_get EXD_PATH "${box}_caches")
+  [[ -z $MODELS_DIR    ]] && assoc_has EXD_PATH "${box}_models" && MODELS_DIR=$(assoc_get EXD_PATH "${box}_models")
   return 0
 }
 
@@ -263,7 +267,7 @@ seed_sources() {
   local box
   SEED_SRC=()
   for box in "${SELECTED[@]}"; do
-    [[ ${ACTION[$box]:-} == modify ]] && SEED_SRC+=("$box")
+    [[ "$(assoc_get ACTION "$box")" == modify ]] && SEED_SRC+=("$box")
   done
   return 0
 }
@@ -301,7 +305,7 @@ family_base() {   # leaf...
   local leaf box p base first="" seen=0
   for box in ${SEED_SRC[@]+"${SEED_SRC[@]}"}; do
     for leaf in "$@"; do
-      p=${EXD_PATH["$box:$leaf"]:-}
+      p=$(assoc_get EXD_PATH "${box}_${leaf}")
       [[ -n $p ]] || continue
       base=$(shape_base "$box" "$leaf" "$p")
       if [[ $seen -eq 0 ]]; then first=$base seen=1
@@ -354,7 +358,7 @@ family_example() {   # leaf... → 0, 1 or 2 lines ("" when nothing is recorded)
   local leaf box p base first="" firstbase=""
   for box in ${SEED_SRC[@]+"${SEED_SRC[@]}"}; do
     for leaf in "$@"; do
-      p=${EXD_PATH["$box:$leaf"]:-}
+      p=$(assoc_get EXD_PATH "${box}_${leaf}")
       [[ -n $p ]] || continue
       base=$(shape_base "$box" "$leaf" "$p")
       # It is quoting the user's own file back at them ("why am I being asked
@@ -391,7 +395,7 @@ family_dominant() {  # leaf... → base ("" when nothing is well-shaped)
   local -A count=()
   for box in ${SEED_SRC[@]+"${SEED_SRC[@]}"}; do
     for leaf in "$@"; do
-      p=${EXD_PATH["$box:$leaf"]:-}
+      p=$(assoc_get EXD_PATH "${box}_${leaf}")
       [[ -n $p ]] || continue
       base=$(shape_base "$box" "$leaf" "$p")
       [[ $base == "-" ]] && continue
@@ -438,19 +442,19 @@ seed_globals() {
   # string, and an empty answer hands the same string back to abs_path, so a
   # box that is left alone keeps the spelling it was set up with.
   for box in "${SEED_SRC[@]}"; do
-    [[ -n "${EXD_PATH["$box:hf"]:-}" ]] && { SEED_HF=${EXD_PATH["$box:hf"]}; break; }
+    assoc_has EXD_PATH "${box}_hf" && { SEED_HF=$(assoc_get EXD_PATH "${box}_hf"); break; }
   done
   for box in "${SEED_SRC[@]}"; do
-    [[ -n "${EXD_PATH["$box:caches"]:-}" ]] && { SEED_COMPUTE=${EXD_PATH["$box:caches"]}; break; }
+    assoc_has EXD_PATH "${box}_caches" && { SEED_COMPUTE=$(assoc_get EXD_PATH "${box}_caches"); break; }
   done
   # A recorded /opt/models bind IS the answer: it comes back as the prompt's
   # default, so an empty answer keeps the share exactly where it was.
   for box in "${SEED_SRC[@]}"; do
-    [[ -n "${EXD_PATH["$box:models"]:-}" ]] && { SEED_MODELS=${EXD_PATH["$box:models"]}; break; }
+    assoc_has EXD_PATH "${box}_models" && { SEED_MODELS=$(assoc_get EXD_PATH "${box}_models"); break; }
   done
   # Ports: wholesale defaults only if nothing recorded moved off them.
   for box in "${SEED_SRC[@]}"; do
-    if [[ -n "${EXD_PORT[$box]:-}" && ${EXD_PORT[$box]} != "$(assoc_get BOX_HOST_PORT "$box")" ]]; then
+    if assoc_has EXD_PORT "$box" && [[ "$(assoc_get EXD_PORT "$box")" != "$(assoc_get BOX_HOST_PORT "$box")" ]]; then
       SEED_PORTS=N
       break
     fi
@@ -459,7 +463,7 @@ seed_globals() {
   # a split seeds "case-by-case" (which is what the split IS).
   yes=0 no=0
   for box in "${SEED_SRC[@]}"; do
-    [[ -n "${EXD_BOXSV[$box]:-}" ]] && yes=$((yes + 1)) || no=$((no + 1))
+    assoc_has EXD_BOXSV "$box" && yes=$((yes + 1)) || no=$((no + 1))
   done
   if [[ $yes -gt 0 && $no -gt 0 ]]; then SEED_SERVE=c
   elif [[ $yes -gt 0 ]]; then SEED_SERVE=y
@@ -469,8 +473,8 @@ seed_globals() {
   # invariant), so only those boxes get a vote here.
   yes=0 no=0
   for box in "${SEED_SRC[@]}"; do
-    [[ -n "${EXD_BOXSV[$box]:-}" ]] || continue
-    [[ -n "${EXD_HSTSV[$box]:-}" ]] && yes=$((yes + 1)) || no=$((no + 1))
+    assoc_has EXD_BOXSV "$box" || continue
+    assoc_has EXD_HSTSV "$box" && yes=$((yes + 1)) || no=$((no + 1))
   done
   if [[ $yes -gt 0 && $no -gt 0 ]]; then SEED_HOST=c
   elif [[ $yes -gt 0 ]]; then SEED_HOST=y

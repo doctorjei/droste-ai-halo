@@ -92,7 +92,7 @@ dest_to_label() {  # box dest → label ("" if unknown)
     /opt/caches) printf 'caches'; return 0 ;;
     */.cache/huggingface) printf 'hf'; return 0 ;;
   esac
-  for pair in ${BOX_EXTRA_BINDS[$box]}; do
+  for pair in $(assoc_get BOX_EXTRA_BINDS "$box"); do
     if [[ ${pair#*:} == "$dest" ]]; then printf '%s' "${pair%%:*}"; return 0; fi
   done
   printf ''
@@ -127,7 +127,7 @@ leaf_word() {  # label → display word
     input)  printf 'input';         return 0 ;;
     output) printf 'output';        return 0 ;;
   esac
-  title=${BIND_TITLE[$1]}
+  title=$(assoc_get BIND_TITLE "$1")
   printf '%s' "${title,,}"
 }
 
@@ -171,11 +171,11 @@ stale_any() {
 # is free regen in the strict sense even when the upper beside it is not.
 retired_upper_entry() {  # box label name → 0 when a retired upper is called that
   local box=$1 label=$2 name=$3 pair up
-  for pair in ${BOX_OVERLAY_UPPERS[$box]:-}; do
+  for pair in $(assoc_get BOX_OVERLAY_UPPERS "$box"); do
     up=${pair%%:*}
     # `if`, not `[[ … ]] &&`: a false test as the last command of a loop body is
     # the status of the whole loop, and this script runs under `set -e`.
-    if [[ ${OVERLAY_UPPER_WAS[$up]:-} != "$label" ]]; then continue; fi
+    if [[ $(assoc_get OVERLAY_UPPER_WAS "$up") != "$label" ]]; then continue; fi
     pair=${pair#*:}
     if [[ ${pair%%/*} == "$name" ]]; then return 0; fi
   done

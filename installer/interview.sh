@@ -20,7 +20,7 @@ select_boxes() {
   declare -A want=()
   if [[ ${#ARG_BOXES[@]} -gt 0 ]]; then
     for tok in "${ARG_BOXES[@]}"; do
-      [[ -n "${BOX_HOST_PORT[$tok]:-}" ]] || die "unknown box: $tok"
+      [[ -n "$(assoc_get BOX_HOST_PORT "$tok")" ]] || die "unknown box: $tok"
       want[$tok]=1
     done
   else
@@ -40,9 +40,9 @@ select_boxes() {
     for box in "${BOXES[@]}"; do
       printf '  %s[%s%d%s]%s   %s%-13s%s%-13s%s%-*s%s%s%s\n' \
         "$C_TBRK" "$C_TIDX" "$idx" "$C_TBRK" "$RESET" \
-        "$C_CTR" "$box" "$C_SVCN" "${BOX_SERVICE[$box]}" \
-        "$C_TEXT" "$dw" "$(clip "${BOX_DESC[$box]}" "$dw")" \
-        "$C_PORT" "${BOX_HOST_PORT[$box]}" "$RESET"
+        "$C_CTR" "$box" "$C_SVCN" "$(assoc_get BOX_SERVICE "$box")" \
+        "$C_TEXT" "$dw" "$(clip "$(assoc_get BOX_DESC "$box")" "$dw")" \
+        "$C_PORT" "$(assoc_get BOX_HOST_PORT "$box")" "$RESET"
       idx=$((idx+1))
     done
     printf '  %s[%s%s%s]%s%s%s\n' \
@@ -76,7 +76,7 @@ select_boxes() {
           if   (( idx >= 1 && idx <= ${#BOXES[@]} )); then want[${BOXES[$((idx-1))]}]=1
           elif (( idx == ${#BOXES[@]} + 1 )); then for box in "${BOXES[@]}"; do want[$box]=1; done
           else bad="$bad $tok"; fi
-        elif [[ -n "${BOX_HOST_PORT[${tok,,}]:-}" ]]; then
+        elif [[ -n "$(assoc_get BOX_HOST_PORT "${tok,,}")" ]]; then
           want[${tok,,}]=1
         else
           bad="$bad $tok"
@@ -212,7 +212,7 @@ existing_settings() {
 # ladder (pull/create/start) and the dashboard/notes work without re-asking.
 hydrate_keep() {  # box
   local box=$1 pair label
-  CFG_PORT[$box]=${EXD_PORT[$box]:-${BOX_HOST_PORT[$box]}}
+  CFG_PORT[$box]=${EXD_PORT[$box]:-$(assoc_get BOX_HOST_PORT "$box")}
   CFG_BOXSV[$box]=${EXD_BOXSV[$box]:-}
   CFG_HSTSV[$box]=${EXD_HSTSV[$box]:-}
   CFG_MODE[$box]=${EXD_MODE[$box]:-}
@@ -224,7 +224,7 @@ hydrate_keep() {  # box
   # be described in NOTES/the dashboard. An ini from before s38 records none,
   # and the box keeps the factory path.
   [[ -n "${EXD_PATH["$box:pcache"]:-}" ]] && PATHS["$box:pcache"]=${EXD_PATH["$box:pcache"]}
-  for pair in ${BOX_EXTRA_BINDS[$box]}; do
+  for pair in $(assoc_get BOX_EXTRA_BINDS "$box"); do
     label=${pair%%:*}
     [[ -n "${EXD_PATH["$box:$label"]:-}" ]] && PATHS["$box:$label"]=${EXD_PATH["$box:$label"]}
   done
@@ -450,7 +450,7 @@ seed_globals() {
   done
   # Ports: wholesale defaults only if nothing recorded moved off them.
   for box in "${SEED_SRC[@]}"; do
-    if [[ -n "${EXD_PORT[$box]:-}" && ${EXD_PORT[$box]} != "${BOX_HOST_PORT[$box]}" ]]; then
+    if [[ -n "${EXD_PORT[$box]:-}" && ${EXD_PORT[$box]} != "$(assoc_get BOX_HOST_PORT "$box")" ]]; then
       SEED_PORTS=N
       break
     fi

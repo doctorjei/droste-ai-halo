@@ -10,7 +10,7 @@ _tuish_src_dir="$_toolkit"
 . "$_tuish_src_dir/compat.sh"
 _tuish_src_dir="$(cd "$(dirname "$0")" && pwd)"
 _tuish_mod_path="$_toolkit"
-tuish_need contract dryrun paths ui state preflight cfg existing interview relocate emit execute pull ladder report main
+tuish_need assoc contract dryrun paths ui state preflight cfg existing interview relocate emit execute pull ladder report main
 #@bundle-end
 
 # The role table is re-themed to droste's shades. The general palette ships

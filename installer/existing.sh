@@ -22,12 +22,12 @@ unit_file() { printf '%s/.config/systemd/user/%s' "$HOME" "$(unit_name "$1")"; }
 # report_retired_configs and cfg_write_seeds' retired-path guard exist for.
 box_cfg_file() {  # box → path ("" when the config dir is not known yet)
   local d=${PATHS["$1:config"]:-${EXD_PATH["$1:config"]:-}}
-  [[ -n $d ]] && printf '%s/%s' "$d" "${BOX_CFG[$1]}"
+  [[ -n $d ]] && printf '%s/%s' "$d" "$(assoc_get BOX_CFG "$1")"
 }
 
 # The name of one of the five serve settings for a box: DROSTE_<APP>_<KEY>.
 cfg_name() {  # box key → DROSTE_<APP>_<KEY>
-  printf 'DROSTE_%s_%s' "${BOX_APP[$1]}" "$2"
+  printf 'DROSTE_%s_%s' "$(assoc_get BOX_APP "$1")" "$2"
 }
 
 # Read back what the last run wrote. NO MIGRATION (Jei s38 Q4): an ini from
@@ -142,7 +142,7 @@ parse_box_cfg() {  # box
   if [[ ! -f $f || ! -r $f ]]; then
     old=$(box_retired_cfg_dir "$box")
     [[ -n $old ]] || return 0
-    f=$(fs_path "$old")/${BOX_CFG[$box]}
+    f=$(fs_path "$old")/$(assoc_get BOX_CFG "$box")
   fi
   [[ -f $f && -r $f ]] || return 0
   # STARTUP_ENABLED's vocabulary is {yes, no} — that is what the file's own menu

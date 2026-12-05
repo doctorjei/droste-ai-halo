@@ -258,7 +258,7 @@ clear_box_caches() {  # box log → 0 the consent was honored, 1 it was not
   if dry::on; then
     if [[ $state == ACTIVE ]]; then dry::would "stop $name"; fi
     dry::would "clear the contents of ${PATHS["$box:pcache"]:-its cache dir}"
-    dry::would "remove any orphaned overlay directories under ${BOX_NAME[$box]}'s uppers"
+    dry::would "remove any orphaned overlay directories under $(assoc_get BOX_NAME "$box")'s uppers"
     if [[ $state == ACTIVE && $RUNG != c && $RUNG != a ]]; then
       dry::would "start $name again"
     fi

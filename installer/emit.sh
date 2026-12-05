@@ -16,7 +16,7 @@ ANS_PORT=""
 ask_port() {  # box default → ANS_PORT
   local box=$1 def=$2 other
   while :; do
-    ask_text "Host port for ${BOX_NAME[$box]}" "$def"
+    ask_text "Host port for $(assoc_get BOX_NAME "$box")" "$def"
     [[ -z $ANS ]] && ANS=$def
     # 🚨 [[:digit:]], NOT [0-9], AND A LENGTH CAP AND 10#. All three are load-
     # bearing, and each one alone left a value that REACHED the arithmetic and
@@ -60,7 +60,7 @@ port_default() {  # box → the port to offer at the prompt
   if [[ ${ACTION[$box]} == modify && -n "${EXD_PORT[$box]:-}" ]]; then
     printf '%s' "${EXD_PORT[$box]}"
   else
-    printf '%s' "${BOX_HOST_PORT[$box]}"
+    printf '%s' "$(assoc_get BOX_HOST_PORT "$box")"
   fi
 }
 
@@ -80,7 +80,7 @@ port_default() {  # box → the port to offer at the prompt
 set_box_port() {  # box → CFG_PORT[box]  (prompts only when defaults were declined)
   local box=$1
   if [[ $PORTS_DEFAULT -eq 1 ]]; then
-    CFG_PORT[$box]=${BOX_HOST_PORT[$box]}
+    CFG_PORT[$box]=$(assoc_get BOX_HOST_PORT "$box")
     return 0
   fi
   ask_port "$box" "$(port_default "$box")"
@@ -103,7 +103,7 @@ configure_box() {  # box
   # The banner is drawn before the box is asked anything, so it asks the
   # DEFAULTS what its summary box is going to need and widens to match (choice
   # L) — the two stack, and the pair is read as one object.
-  banner "${BOX_BANNER[$box]}" bold "$(predict_card_inner "$box")"
+  banner "$(assoc_get BOX_BANNER "$box")" bold "$(predict_card_inner "$box")"
   bw=$BANNER_W
 
   # Which of this box's questions are still open? The data dir is skipped when
@@ -140,7 +140,7 @@ configure_box() {  # box
   CFG_BOXSV[$box]=""
   if [[ $want_sv -eq 1 ]]; then
     [[ ${ACTION[$box]} == modify && -n "${EXD_BOXSV[$box]:-}" ]] && sv_def=Y
-    ask_yn "Start the ${BOX_NAME[$box]} server at box start" "$sv_def"
+    ask_yn "Start the $(assoc_get BOX_NAME "$box") server at box start" "$sv_def"
     [[ $ANS_YN -eq 1 ]] && CFG_BOXSV[$box]=1
   elif [[ $SERVE_MODE == y ]]; then
     CFG_BOXSV[$box]=1
@@ -149,7 +149,7 @@ configure_box() {  # box
   if [[ -n "${CFG_BOXSV[$box]}" ]]; then
     if [[ $HOST_MODE == c ]]; then
       [[ ${ACTION[$box]} == modify && -n "${EXD_HSTSV[$box]:-}" ]] && hs_def=Y
-      ask_yn "Start the ${BOX_NAME[$box]} server at host boot" "$hs_def"
+      ask_yn "Start the $(assoc_get BOX_NAME "$box") server at host boot" "$hs_def"
       [[ $ANS_YN -eq 1 ]] && CFG_HSTSV[$box]=1
     elif [[ $HOST_MODE == y ]]; then
       CFG_HSTSV[$box]=1
@@ -171,11 +171,11 @@ configure_box() {  # box
       asked=1
       section "Box Settings"
     fi
-    subhdr "${BOX_NAME[$box]} Paths"
+    subhdr "$(assoc_get BOX_NAME "$box") Paths"
     PATHS_HDR=1
   fi
   set_bind_path "$box" program
-  for pair in ${BOX_EXTRA_BINDS[$box]}; do
+  for pair in $(assoc_get BOX_EXTRA_BINDS "$box"); do
     label=${pair%%:*} dest=${pair#*:}
     : "$dest"          # the container side is the emitters' business, not ours
     set_bind_path "$box" "$label"
@@ -251,11 +251,11 @@ predict_card_inner() {  # box → inner width, capped at the screen
   # A ~ is four columns narrower than the home it stands for, so measuring an
   # expansion would have mis-sized the card the moment either could differ.
   vals+=("$(path_default "$box" program)")
-  for pair in ${BOX_EXTRA_BINDS[$box]}; do
+  for pair in $(assoc_get BOX_EXTRA_BINDS "$box"); do
     label=${pair%%:*}
     vals+=("$(path_default "$box" "$label")")
   done
-  vals+=("${EXD_PORT[$box]:-${BOX_HOST_PORT[$box]}}")
+  vals+=("${EXD_PORT[$box]:-$(assoc_get BOX_HOST_PORT "$box")}")
   for v in "${vals[@]}"; do
     w=$(( 4 + SUM_HDR_W + ${#v} ))
     [[ $w -gt $inner ]] && inner=$w
@@ -272,7 +272,7 @@ summary_box() {  # box banner-width
   # Verbatim: kept from the ini, typed at the prompt or derived from the
   # data root, PATHS holds the spelling that was chosen for it.
   keys+=("$(bind_row program):") vals+=("${PATHS["$box:program"]}") kind+=(v)
-  for pair in ${BOX_EXTRA_BINDS[$box]}; do
+  for pair in $(assoc_get BOX_EXTRA_BINDS "$box"); do
     label=${pair%%:*}
     keys+=("$(bind_row "$label"):") vals+=("${PATHS["$box:$label"]}") kind+=(v)
   done
@@ -423,7 +423,7 @@ emit_ini() {  # box → writes <box>-halo.ini (distrobox assemble record)
     printf '# Modeled on targets/%s/distrobox.ini (droste-ai-halo repo).\n' "$box"
     printf '# ONE container, two doors: "distrobox enter %s" for an\n' "$(box_ctr "$box")"
     printf '# interactive shell, "podman start %s" to bring the\n' "$(box_ctr "$box")"
-    printf '# service up (the init hook reads %s/%s\n' "${PATHS["$box:config"]}" "${BOX_CFG[$box]}"
+    printf '# service up (the init hook reads %s/%s\n' "${PATHS["$box:config"]}" "$(assoc_get BOX_CFG "$box")"
     printf '# at every start and launches on the port recorded there).\n'
     # The record of what this installer last answered — read back on the next
     # run as the fallback for <box>.cfg (port, box start) and for the systemd
@@ -455,14 +455,14 @@ emit_ini() {  # box → writes <box>-halo.ini (distrobox assemble record)
     # box whose <box>.cfg turns serving on later is supervised without a recreate.
     flags+=" --health-cmd $HEALTH_CMD"
     flags+=" --health-interval $HEALTH_INTERVAL"
-    flags+=" --health-timeout ${BOX_HEALTH_TIMEOUT[$box]}"
+    flags+=" --health-timeout $(assoc_get BOX_HEALTH_TIMEOUT "$box")"
     flags+=" --health-retries $HEALTH_RETRIES"
-    flags+=" --health-start-period ${BOX_HEALTH_START[$box]}"
+    flags+=" --health-start-period $(assoc_get BOX_HEALTH_START "$box")"
     flags+=" --health-on-failure=restart"
     printf '# Healthcheck: %s probes the service and\n' "$HEALTH_CMD"
     printf '# podman restarts the container when it fails. The start period\n'
     printf '# (%s) is the grace this box needs to load its model.\n' \
-      "${BOX_HEALTH_START[$box]}"
+      "$(assoc_get BOX_HEALTH_START "$box")"
     printf 'additional_flags="%s"\n' "$flags"
     # CRITICAL: distrobox assemble reads only the LAST volume= key, so EVERY
     # bind must live in ONE space-separated volume= value. Accumulate them all
@@ -494,7 +494,7 @@ emit_ini() {  # box → writes <box>-halo.ini (distrobox assemble record)
     # which is the root nothing here ever offers to empty.
     vols="$vols $(fs_path "${PATHS["$box:pcache"]}"):/opt/program-cache"
     spell="$spell ${PATHS["$box:pcache"]}:/opt/program-cache"
-    for pair in ${BOX_EXTRA_BINDS[$box]}; do
+    for pair in $(assoc_get BOX_EXTRA_BINDS "$box"); do
       label=${pair%%:*} dest=${pair#*:}
       [[ $label == config ]] && continue      # already written, above
       vols="$vols $(fs_path "${PATHS["$box:$label"]}"):$dest"
@@ -521,7 +521,7 @@ emit_ini() {  # box → writes <box>-halo.ini (distrobox assemble record)
       vols="$vols $(fs_path "$MODELS_DIR"):/opt/models:ro"
       spell="$spell $MODELS_DIR:/opt/models:ro"
     fi
-    printf '# /opt/config = this box%s CONFIG SURFACE (%s and nothing\n' "'s" "${BOX_CFG[$box]}"
+    printf '# /opt/config = this box%s CONFIG SURFACE (%s and nothing\n' "'s" "$(assoc_get BOX_CFG "$box")"
     printf '# else of its kind) — never wiped, never overwritten, and nothing\n'
     printf '# gets it back. /opt/program = its PROGRAM DATA (the venv overlay\n'
     printf '# upper and its work dir, i.e. what YOU installed in the box, plus its\n'
@@ -553,7 +553,7 @@ emit_ini() {  # box → writes <box>-halo.ini (distrobox assemble record)
     printf '# volume= WINS when the two disagree, and the record below simply stops\n'
     printf '# naming that directory.\n'
     printf '# droste-setup: spelled="%s"\n' "$spell"
-    if [[ ${BOX_HAS_MODELS[$box]} -eq 1 ]]; then
+    if [[ $(assoc_get BOX_HAS_MODELS "$box") -eq 1 ]]; then
       if [[ -n $MODELS_DIR ]]; then
         printf '# The read-only local model collection (%s -> /opt/models:ro)\n' \
           "$MODELS_DIR"
@@ -687,7 +687,7 @@ box_templates() {  # box → a host dir holding the box's templates on stdout, 1
 # One box's <box>.cfg template, from a directory box_templates already copied.
 box_cfg_template() {  # box templates-dir → the baked template on stdout, 1 if absent
   local box=$1 dir=$2 f
-  f="$dir/${BOX_CFG[$box]}"
+  f="$dir/$(assoc_get BOX_CFG "$box")"
   [[ -f $f && -r $f ]] || return 1
   cat "$f"
 }
@@ -704,7 +704,7 @@ seed_cfg_example() {  # box cfgfile templates-dir → 0 + CFG_EXAMPLE naming the
   ex="$f.example"                     # <box>.cfg.example, beside what it describes
   dir=$(dirname "$f")
   tmp=$(mktemp "$dir/.droste-cfg.XXXXXX" 2>/dev/null) || {
-    warn "could not write in $dir $EMD no ${BOX_CFG[$box]}.example was written"; return 1; }
+    warn "could not write in $dir $EMD no $(assoc_get BOX_CFG "$box").example was written"; return 1; }
   # ⚠️ THE STAMP GOES ON THE EXAMPLE TOO. This file's whole contract is "exactly
   # what would have been written had no file existed", and what cfg_seed_file
   # writes carries a stamp — an unstamped example is not the file a fresh box gets.
@@ -713,7 +713,7 @@ seed_cfg_example() {  # box cfgfile templates-dir → 0 + CFG_EXAMPLE naming the
     rm -f "$tmp" 2>/dev/null || :
     # NOT fatal and NOT counted against the run: the answers still got recorded
     # in the real file. Say it once, in the step log, and carry on.
-    warn "the baked ${BOX_CFG[$box]} is not in the templates copied out of $(box_ctr "$box") $EMD no .example was written"
+    warn "the baked $(assoc_get BOX_CFG "$box") is not in the templates copied out of $(box_ctr "$box") $EMD no .example was written"
     return 1
   fi
   # ⚠️ AN EXISTING EXAMPLE IS REFRESHED EVEN WHEN THE SHAPES NOW AGREE. It is a
@@ -733,7 +733,7 @@ seed_cfg_example() {  # box cfgfile templates-dir → 0 + CFG_EXAMPLE naming the
   CFG_EXAMPLE=$ex
   # What changed, by name: the whole value of the example is the diff, so the log
   # should say which way to read it.
-  printf 'wrote %s (the current shape of %s)\n' "$ex" "${BOX_CFG[$box]}"
+  printf 'wrote %s (the current shape of %s)\n' "$ex" "$(assoc_get BOX_CFG "$box")"
   # `if`, not `[[ … ]] &&`: a false test as the last command of a list is the
   # status of the list, and this runs under `set -e`.
   if [[ -n $CFG_SHAPE_ADDED ]]; then

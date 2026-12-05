@@ -148,11 +148,11 @@ write_notes() {
     printf 'Yours, from the answers you gave this run:\n\n'
     for box in "${SELECTED[@]}"; do
       conf="${PATHS["$box:config"]:-${EXD_PATH["$box:config"]:-<config-dir>}}"
-      printf '    %s/%s\n' "$conf" "${BOX_CFG[$box]}"
+      printf '    %s/%s\n' "$conf" "$(assoc_get BOX_CFG "$box")"
       printf '      DROSTE_%s_STARTUP_ENABLED=%s\n' \
-        "${BOX_APP[$box]}" "$(yn_word "$(box_boxsv "$box")")"
+        "$(assoc_get BOX_APP "$box")" "$(yn_word "$(box_boxsv "$box")")"
       printf '      DROSTE_%s_PORT=%s\n' \
-        "${BOX_APP[$box]}" "$(box_port_disp "$box")"
+        "$(assoc_get BOX_APP "$box")" "$(box_port_disp "$box")"
     done
     printf '\nEdit and `podman restart <name>` — no recreate needed, and the file\n'
     printf 'survives image updates and box recreation. droste-setup.sh MERGES those\n'
@@ -186,7 +186,7 @@ write_notes() {
     printf 'The START PERIOD is generous on purpose (these services answer\n'
     printf 'nothing while they load multi-GB weights; llama even answers 503):\n\n'
     for box in "${SELECTED[@]}"; do
-      printf '    %-12s %s\n' "$box" "${BOX_HEALTH_START[$box]}"
+      printf '    %-12s %s\n' "$box" "$(assoc_get BOX_HEALTH_START "$box")"
     done
     printf '\nInspect it with `podman inspect --format "{{json .State.Health}}"`.\n'
     printf '\n## Stopping: what actually happens\n\n'
@@ -207,7 +207,7 @@ write_notes() {
       # open before a first run.
       data="${PATHS["$box:config"]:-${EXD_PATH["$box:config"]:-<config-dir>}}"
       port=$(box_port_disp "$box")
-      printf '\n### %s — %s\n\n' "$box" "${BOX_PITCH[$box]}"
+      printf '\n### %s — %s\n\n' "$box" "$(assoc_get BOX_PITCH "$box")"
       # S2b — said HERE because the step log is not a surface anybody reads. The
       # test is the file's presence, not a variable: the example is written by a
       # run_step CHILD, which cannot hand a flag back, and asking the filesystem
@@ -217,9 +217,9 @@ write_notes() {
       # never deleted, so it outlives the mismatch that caused it — a bullet
       # saying "your file is out of date" would go false the moment the user
       # acted on it, and nothing would ever correct it.
-      if [[ -f $(fs_path "$data/${BOX_CFG[$box]}.example") ]]; then
+      if [[ -f $(fs_path "$data/$(assoc_get BOX_CFG "$box").example") ]]; then
         printf -- '- `%s/%s.example` is what a brand-new box%s `%s` looks like\n' \
-          "$data" "${BOX_CFG[$box]}" "'s" "${BOX_CFG[$box]}"
+          "$data" "$(assoc_get BOX_CFG "$box")" "'s" "$(assoc_get BOX_CFG "$box")"
         printf '  under this image. It is there because yours was seeded by an\n'
         printf '  earlier one and settings have been added or retired since;\n'
         printf '  diff the two and copy across whatever you want. Your file is\n'
@@ -330,8 +330,8 @@ write_notes() {
         "$box" "${CFG_PORT[$box]}" "$(yn_word "${CFG_BOXSV[$box]:-}")" \
         "$(yn_word "${CFG_HSTSV[$box]:-}")" "${PATHS["$box:config"]}" \
         "${PATHS["$box:program"]}" "${PATHS["$box:pcache"]}" "$note" \
-        "$(printf ' Settings: %s.' "${BOX_CFG[$box]}")$([[ -n ${BOX_CFG_EXTRA[$box]} ]] \
-           && printf ' Also seeded: %s.' "${BOX_CFG_EXTRA[$box]}")"
+        "$(printf ' Settings: %s.' "$(assoc_get BOX_CFG "$box")")$([[ -n $(assoc_get BOX_CFG_EXTRA "$box") ]] \
+           && printf ' Also seeded: %s.' "$(assoc_get BOX_CFG_EXTRA "$box")")"
     done
     printf '\nEscape hatch: `-e ALLOW_EPHEMERAL=1` downgrades missing-critical-\n'
     printf 'bind errors to warnings (NOT recommended — data will not persist).\n'
@@ -509,7 +509,8 @@ dash_table() {   # with-on(0|1)
     conf="${PATHS["$box:config"]:-${EXD_PATH["$box:config"]:-}}"
     [[ -n $data ]] || data=$(path_derived "$box" program)
     [[ -n $conf ]] || conf=$(path_derived "$box" config)
-    note=${BOX_NOTE[$box]//@PROGRAM@/$data}
+    note=$(assoc_get BOX_NOTE "$box")
+    note=${note//@PROGRAM@/$data}
     note=${note//@CONFIG@/$conf}
     [[ -n $note ]] && row+=$C_TEXT$(fit_note "$note" "$budget")
     printf '%s%s\n' "$row" "$RESET"
@@ -585,7 +586,7 @@ dash_outstanding() {
       printf '%s%s%s\n' "$C_NOTB" "Still outstanding:" "$RESET"
     fi
     printf '  %s%s%s\n' "$C_TEXT" \
-      "you asked to clear ${BOX_NAME[$box]}'s stale caches and that did not happen $EMD stop the box and re-run droste-setup.sh" \
+      "you asked to clear $(assoc_get BOX_NAME "$box")'s stale caches and that did not happen $EMD stop the box and re-run droste-setup.sh" \
       "$RESET"
   done
   [[ $first -eq 1 ]] || say ""

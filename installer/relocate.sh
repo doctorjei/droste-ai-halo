@@ -52,7 +52,7 @@ declare -A MIT_LABELS MIT_FS
 # route" and not a bespoke re-ask — so it re-enters this function rather than
 # growing a second asker beside it.
 set_bind_path() {  # box label [force-prompt]
-  local box=$1 label=$2 def rc force=${3:-0}
+  local box=$1 label=$2 def rc force=${3:-0} prompt title
   while :; do
     def=$(path_default "$box" "$label")
     if [[ $force -eq 0 ]] && auto_label "$label"; then
@@ -81,8 +81,12 @@ set_bind_path() {  # box label [force-prompt]
       # creating it before that question is asked leaves an empty directory
       # behind for a path the box does not use when the answer is no.
       while :; do
-        ask_path_as_raw \
-          "${BIND_PROMPT[$label]:-Path for ${BOX_NAME[$box]} ${BIND_TITLE[$label],,}}" "$def"
+        prompt=$(assoc_get BIND_PROMPT "$label")
+        [ -n "$prompt" ] || {
+          title=$(assoc_get BIND_TITLE "$label")
+          prompt="Path for $(assoc_get BOX_NAME "$box") ${title,,}"
+        }
+        ask_path_as_raw "$prompt" "$def"
         relocatable "$box" "$label" "$ANS_PATH" && break
         ensure_dir "$ANS_PATH" && break
       done
@@ -241,7 +245,7 @@ stale_clearable() {  # box → 0 when the box has stale caches this may clear
   local dir=${PATHS["$box:pcache"]:-}
   stale_pcache "$box" "$dir" || return 1
   pcache_wipe_safe "$dir" && return 0
-  warn "$dir holds more than ${BOX_NAME[$box]}'s caches $EMD left alone"
+  warn "$dir holds more than $(assoc_get BOX_NAME "$box")'s caches $EMD left alone"
   return 1
 }
 
@@ -359,7 +363,7 @@ dir_recursively_empty() {  # dir → 0 when it exists and holds no non-directory
 sweep_overlay_debris() {  # box
   local box=$1 pair label rel root lvl entry n failed=0 noun
   local -a debris=()
-  for pair in ${BOX_OVERLAY_UPPERS[$box]:-}; do
+  for pair in $(assoc_get BOX_OVERLAY_UPPERS "$box"); do
     label=${pair%%:*} rel=${pair#*:}
     root=${PATHS["$box:$label"]:-}
     [[ -n $root ]] || continue
@@ -399,7 +403,7 @@ sweep_overlay_debris() {  # box
   # also the ONE prediction here a reader can check by hand afterwards, which is
   # why the count is the message and the paths are not.
   if dry::on; then
-    dry::would "remove $n orphaned overlay $noun under ${BOX_NAME[$box]}'s overlay uppers"
+    dry::would "remove $n orphaned overlay $noun under $(assoc_get BOX_NAME "$box")'s overlay uppers"
     return 0
   fi
   for entry in "${debris[@]}"; do
@@ -409,7 +413,7 @@ sweep_overlay_debris() {  # box
   if [[ $failed -gt 0 ]]; then
     noun="directories"
     if [[ $failed -eq 1 ]]; then noun="directory"; fi
-    warn "could not remove $failed orphaned overlay $noun under ${BOX_NAME[$box]}'s overlay uppers $EMD remove the empty ones by hand, then re-run"
+    warn "could not remove $failed orphaned overlay $noun under $(assoc_get BOX_NAME "$box")'s overlay uppers $EMD remove the empty ones by hand, then re-run"
   fi
   return 0
 }
@@ -444,21 +448,21 @@ sweep_overlay_debris() {  # box
 # that shipped instead, the same loop is a duplicate report.
 report_moved_uppers() {  # box
   local box=$1 pair label rel up was old new
-  for pair in ${BOX_OVERLAY_UPPERS[$box]:-}; do
+  for pair in $(assoc_get BOX_OVERLAY_UPPERS "$box"); do
     label=${pair%%:*} rel=${pair#*:}
     # The upper's OWN directory is the first component of the installation-level
     # path the table records — `venv/lib/python*/site-packages` names `venv`.
     up=${rel%%/*}
     new=${PATHS["$box:$label"]:-}
     [[ -n $new ]] || continue
-    was=${OVERLAY_UPPER_WAS[$label]:-}
+    was=$(assoc_get OVERLAY_UPPER_WAS "$label")
     [[ -n $was ]] || continue
     old=${EXD_PATH["$box:$was"]:-}
     [[ -n $old ]] || continue
     same_dir "$old/$up" "$new/$up" && continue
     dir_has_content "$old/$up" || continue
     say ""
-    prose "${BOX_NAME[$box]}'s $up overlay upper is recorded at $old/$up, and this box will now read $new/$up. Nothing is moved and nothing is deleted: what is left behind is whatever YOU installed inside the box, so the box still runs on the venv baked into its image and only your own additions are missing. Copy the old directory's contents across, or reinstall them in the box, or delete the old directory by hand."
+    prose "$(assoc_get BOX_NAME "$box")'s $up overlay upper is recorded at $old/$up, and this box will now read $new/$up. Nothing is moved and nothing is deleted: what is left behind is whatever YOU installed inside the box, so the box still runs on the venv baked into its image and only your own additions are missing. Copy the old directory's contents across, or reinstall them in the box, or delete the old directory by hand."
   done
   return 0
 }
@@ -486,7 +490,7 @@ report_moved_uppers() {  # box
 # project, and they are the user's from the moment they exist.
 report_retired_configs() {  # box
   local box=$1 old new cfg
-  cfg=${BOX_CFG[$box]:-}
+  cfg=$(assoc_get BOX_CFG "$box")
   [[ -n $cfg ]] || return 0
   old=$(box_retired_cfg_dir "$box")
   [[ -n $old ]] || return 0
@@ -495,7 +499,7 @@ report_retired_configs() {  # box
   same_dir "$old" "$new" && return 0
   [[ -f "$(fs_path "$old")/$cfg" ]] || return 0
   say ""
-  prose "${BOX_NAME[$box]}'s configuration file is at $old/$cfg, and this box will now read $new/$cfg. Its other configuration files are in that same old directory. Nothing is moved and nothing is overwritten: $UI_PROG will NOT write a fresh $cfg while yours is sitting there, so until you move them this box starts without configuration and does not serve. Move them with the box stopped: mv $old/$cfg $new/ (and the same for any other configuration file beside it)."
+  prose "$(assoc_get BOX_NAME "$box")'s configuration file is at $old/$cfg, and this box will now read $new/$cfg. Its other configuration files are in that same old directory. Nothing is moved and nothing is overwritten: $UI_PROG will NOT write a fresh $cfg while yours is sitting there, so until you move them this box starts without configuration and does not serve. Move them with the box stopped: mv $old/$cfg $new/ (and the same for any other configuration file beside it)."
   return 0
 }
 
@@ -758,7 +762,7 @@ old_pcache_offer() {  # box old-dir
   # one voice.
   if holds_retired_upper "$box" pcache "$old"; then return 0; fi
   if ! pcache_wipe_safe "$old"; then
-    warn "$old holds more than ${BOX_NAME[$box]}'s caches $EMD left alone"
+    warn "$old holds more than $(assoc_get BOX_NAME "$box")'s caches $EMD left alone"
     return 0
   fi
   if [[ $(box_state "$box") == ACTIVE ]]; then
@@ -766,7 +770,7 @@ old_pcache_offer() {  # box old-dir
     return 0
   fi
   say ""
-  prose "${BOX_NAME[$box]}'s program caches are now at $(family_place "$box" pcache)/$box $EMD $old was left behind, and holds $(hsize "$(dir_kb "$old")") of caches." "$C_QTXT"
+  prose "$(assoc_get BOX_NAME "$box")'s program caches are now at $(family_place "$box" pcache)/$box $EMD $old was left behind, and holds $(hsize "$(dir_kb "$old")") of caches." "$C_QTXT"
   ask_yn "Delete the old program cache dir" Y
   [[ $ANS_YN -eq 1 ]] || return 0
   real=$(fs_path "$old")
@@ -910,7 +914,7 @@ relocatable() {  # box label new → 0 when the move pass will handle it
 box_labels() {  # box → its data-family labels, in bind order
   local box=$1 pair
   printf 'program'
-  for pair in ${BOX_EXTRA_BINDS[$box]}; do printf ' %s' "${pair%%:*}"; done
+  for pair in $(assoc_get BOX_EXTRA_BINDS "$box"); do printf ' %s' "${pair%%:*}"; done
   return 0
 }
 
@@ -923,7 +927,7 @@ disc_hdr() { printf '  %s%s%s\n' "$C_HDR" "$1" "$RESET"; }
 # more than once per box on purpose — only the first call draws anything.
 paths_hdr() {  # box
   if [[ ${PATHS_HDR:-0} -eq 0 ]]; then
-    subhdr "${BOX_NAME[$1]} Paths"
+    subhdr "$(assoc_get BOX_NAME "$1") Paths"
     PATHS_HDR=1
   else
     say ""

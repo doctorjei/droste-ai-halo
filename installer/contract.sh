@@ -48,7 +48,7 @@
 if test -n "${_tuish_contract_loaded:-}"; then return 0; fi
 _tuish_contract_loaded=1
 
-tuish_need ui
+tuish_need assoc ui
 
 # ── What the display/prompt layer is told about US ───────────────────────────
 # The two values below are the ENTIRE input side of the layer described in the
@@ -265,26 +265,24 @@ step_log_root() {   # → the root the installer's own step logs live under
 
 BOXES=(comfyui llama vllm ds4 finetuning)
 
-declare -A BOX_PITCH=(
-  [comfyui]="ComfyUI web UI — image/video generation"
-  [llama]="llama.cpp server — GGUF LLMs (turboquant fork)"
-  [vllm]="vLLM — OpenAI-compatible LLM server"
-  [ds4]="DwarfStar 4 server + cockpit — huge DeepSeek MoE quants"
-  [finetuning]="JupyterLab — unsloth/HF finetuning"
-)
+assoc_set BOX_PITCH comfyui 'ComfyUI web UI — image/video generation'
+assoc_set BOX_PITCH llama 'llama.cpp server — GGUF LLMs (turboquant fork)'
+assoc_set BOX_PITCH vllm 'vLLM — OpenAI-compatible LLM server'
+assoc_set BOX_PITCH ds4 'DwarfStar 4 server + cockpit — huge DeepSeek MoE quants'
+assoc_set BOX_PITCH finetuning 'JupyterLab — unsloth/HF finetuning'
 
 # All-ASCII per-box banner titles (drawn in a box by banner()) + short display
 # names (used wherever a prompt needs the box's proper name).
-declare -A BOX_BANNER=(
-  [comfyui]="ComfyUI Container(s) - Image/Video Generation"
-  [llama]="llama.cpp Container(s) - GGUF LLM Server"
-  [vllm]="vLLM Container(s) - OpenAI-Compatible LLM Server"
-  [ds4]="DwarfStar 4 Container(s) - DeepSeek MoE Quants"
-  [finetuning]="Finetuning Container(s) - unsloth/HF Training"
-)
-declare -A BOX_NAME=(
-  [comfyui]="ComfyUI" [llama]="llama.cpp" [vllm]="vLLM" [ds4]="DwarfStar 4" [finetuning]="Finetuning"
-)
+assoc_set BOX_BANNER comfyui 'ComfyUI Container(s) - Image/Video Generation'
+assoc_set BOX_BANNER llama 'llama.cpp Container(s) - GGUF LLM Server'
+assoc_set BOX_BANNER vllm 'vLLM Container(s) - OpenAI-Compatible LLM Server'
+assoc_set BOX_BANNER ds4 'DwarfStar 4 Container(s) - DeepSeek MoE Quants'
+assoc_set BOX_BANNER finetuning 'Finetuning Container(s) - unsloth/HF Training'
+assoc_set BOX_NAME comfyui 'ComfyUI'
+assoc_set BOX_NAME llama 'llama.cpp'
+assoc_set BOX_NAME vllm 'vLLM'
+assoc_set BOX_NAME ds4 'DwarfStar 4'
+assoc_set BOX_NAME finetuning 'Finetuning'
 
 # 🚨 THE ONE PLACE A BIND LEAF IS NAMED. Every user-facing form of a leaf's name
 # derives from this table: the path prompt lowercases it mid-sentence, bind_row
@@ -295,10 +293,12 @@ declare -A BOX_NAME=(
 # ⚠️ `program` WAS SPELLED `data` UNTIL s79, while both of its user-facing strings
 # already said "Program Data" — the internal/external divergence Jei's own rule
 # forbids, and the reason the rename cost nothing on screen.
-declare -A BIND_TITLE=(
-  [program]="Program Data" [config]="Configuration" [user]="Saved Workflows"
-  [input]="Input Files" [output]="Output Files" [workspace]="Workspace"
-)
+assoc_set BIND_TITLE program 'Program Data'
+assoc_set BIND_TITLE config 'Configuration'
+assoc_set BIND_TITLE user 'Saved Workflows'
+assoc_set BIND_TITLE input 'Input Files'
+assoc_set BIND_TITLE output 'Output Files'
+assoc_set BIND_TITLE workspace 'Workspace'
 
 # Summary-box row headers, and ONLY for the families whose title does not fit
 # there — the box is narrow. Everything else falls back to BIND_TITLE through
@@ -309,17 +309,20 @@ declare -A BIND_TITLE=(
 # fills it exactly, so the value would sit flush against the colon with no space
 # between them. That is what this table is FOR — every entry here earns its line
 # by being shorter than the title, and none of them may merely restate it.
-declare -A BIND_ROW=(
-  [config]="Config" [user]="Workflows"
-  [input]="Input" [output]="Output"
-)
+assoc_set BIND_ROW config 'Config'
+assoc_set BIND_ROW user 'Workflows'
+assoc_set BIND_ROW input 'Input'
+assoc_set BIND_ROW output 'Output'
 
 # The row header for a leaf: its short form when it needs one, its title when it
 # does not. One reader for the fallback, so no call site has to remember it.
 # ⚠️ A leaf with NO title is a bug, and it stays loud: `set -u` aborts on the
 # inner expansion rather than inventing a name from the label.
 bind_row() {   # label → summary-box row header
-  printf '%s' "${BIND_ROW[$1]:-${BIND_TITLE[$1]}}"
+  local r
+  r=$(assoc_get BIND_ROW "$1")
+  [ -n "$r" ] || r=$(assoc_get BIND_TITLE "$1")
+  printf '%s' "$r"
 }
 
 # A bind whose prompt is written OUT, instead of composed as "Path for <Box>
@@ -327,9 +330,7 @@ bind_row() {   # label → summary-box row header
 # class of files (everything the installer may throw away), not a thing the box
 # owns a name for, so the prompt says what lives there — Jei's s38 wording, one
 # per box. Any label without an entry here keeps the composed shape.
-declare -A BIND_PROMPT=(
-  [pcache]="Please indicate the path for the program-specific caches"
-)
+assoc_set BIND_PROMPT pcache 'Please indicate the path for the program-specific caches'
 
 # Default HOST-side port offered at the prompt. In the merged shape there is no
 # publish/remap to be had (distrobox containers use HOST networking), so this is
@@ -337,22 +338,23 @@ declare -A BIND_PROMPT=(
 # the box's <box>.cfg and the init hook passes it to the service on the command
 # line. ds4's upstream default is 8000, same as
 # vllm, so its default is nudged to 8001 to keep both runnable side by side.
-declare -A BOX_HOST_PORT=(
-  [comfyui]=8188 [llama]=9931 [vllm]=8000 [ds4]=8001 [finetuning]=8888
-)
+assoc_set BOX_HOST_PORT comfyui '8188'
+assoc_set BOX_HOST_PORT llama '9931'
+assoc_set BOX_HOST_PORT vllm '8000'
+assoc_set BOX_HOST_PORT ds4 '8001'
+assoc_set BOX_HOST_PORT finetuning '8888'
 
 # Box-selection table columns: service name + one-line description.
-declare -A BOX_SERVICE=(
-  [comfyui]="ComfyUI" [llama]="llama.cpp" [vllm]="vLLM"
-  [ds4]="DwarfStar 4" [finetuning]="JupyterLab"
-)
-declare -A BOX_DESC=(
-  [comfyui]="image/video generation (web)"
-  [llama]="GGUF LLMs (turboquant fork)"
-  [vllm]="OpenAI-compatible LLM server"
-  [ds4]="DS4 server+cockpit; DS MoE quants"
-  [finetuning]="unsloth/HF finetuning"
-)
+assoc_set BOX_SERVICE comfyui 'ComfyUI'
+assoc_set BOX_SERVICE llama 'llama.cpp'
+assoc_set BOX_SERVICE vllm 'vLLM'
+assoc_set BOX_SERVICE ds4 'DwarfStar 4'
+assoc_set BOX_SERVICE finetuning 'JupyterLab'
+assoc_set BOX_DESC comfyui 'image/video generation (web)'
+assoc_set BOX_DESC llama 'GGUF LLMs (turboquant fork)'
+assoc_set BOX_DESC vllm 'OpenAI-compatible LLM server'
+assoc_set BOX_DESC ds4 'DS4 server+cockpit; DS MoE quants'
+assoc_set BOX_DESC finetuning 'unsloth/HF finetuning'
 
 # Extra CRITICAL binds beyond /opt/program + the shared HF cache (CRITICAL rows):
 # space-separated "label:container-dest". These hold irreplaceable user work.
@@ -371,13 +373,11 @@ declare -A BOX_DESC=(
 # ⚠️ NEITHER IS EVER ASKED WHEN THE DATA ELECTION WAS ACCEPTED — auto_label puts
 # every data-family bind under <base>/<box>/<label> without a prompt, so the
 # ordinary run gains no questions from either.
-declare -A BOX_EXTRA_BINDS=(
-  [comfyui]="config:/opt/config user:/opt/ComfyUI/user output:/opt/ComfyUI/output input:/opt/ComfyUI/input"
-  [llama]="config:/opt/config"
-  [vllm]="config:/opt/config"
-  [ds4]="config:/opt/config"
-  [finetuning]="config:/opt/config workspace:/opt/workspace"
-)
+assoc_set BOX_EXTRA_BINDS comfyui 'config:/opt/config user:/opt/ComfyUI/user output:/opt/ComfyUI/output input:/opt/ComfyUI/input'
+assoc_set BOX_EXTRA_BINDS llama 'config:/opt/config'
+assoc_set BOX_EXTRA_BINDS vllm 'config:/opt/config'
+assoc_set BOX_EXTRA_BINDS ds4 'config:/opt/config'
+assoc_set BOX_EXTRA_BINDS finetuning 'config:/opt/config workspace:/opt/workspace'
 
 # Where each box's OVERLAY UPPERS land on the HOST, said as a BIND LABEL plus a
 # path relative to that bind — never as a host path. Each target's baked
@@ -399,13 +399,11 @@ declare -A BOX_EXTRA_BINDS=(
 # deeper belongs to a package or a node and is its own business.
 # The interpreter version is a GLOB on purpose — the image picks it, and a
 # pinned python3.NN would silently stop matching the first time the base moves.
-declare -A BOX_OVERLAY_UPPERS=(
-  [comfyui]="program:venv/lib/python*/site-packages program:custom_nodes"
-  [llama]="program:venv/lib/python*/site-packages"
-  [vllm]="program:venv/lib/python*/site-packages"
-  [ds4]="program:venv/lib/python*/site-packages"
-  [finetuning]="program:venv/lib/python*/site-packages"
-)
+assoc_set BOX_OVERLAY_UPPERS comfyui 'program:venv/lib/python*/site-packages program:custom_nodes'
+assoc_set BOX_OVERLAY_UPPERS llama 'program:venv/lib/python*/site-packages'
+assoc_set BOX_OVERLAY_UPPERS vllm 'program:venv/lib/python*/site-packages'
+assoc_set BOX_OVERLAY_UPPERS ds4 'program:venv/lib/python*/site-packages'
+assoc_set BOX_OVERLAY_UPPERS finetuning 'program:venv/lib/python*/site-packages'
 
 # WHERE AN UPPER USED TO LIVE, label to label — one row per LABEL in the table
 # above whose ROOT has moved. The venv upper sat on the program-cache root until
@@ -424,14 +422,14 @@ declare -A BOX_OVERLAY_UPPERS=(
 # only the venv arrived from `pcache`; retired_upper_entry intersects this map
 # with what is ACTUALLY on the old root, so a custom_nodes dir that was never
 # there matches nothing and the row costs nothing.
-declare -A OVERLAY_UPPER_WAS=(
-  [program]="pcache"
-)
+assoc_set OVERLAY_UPPER_WAS program 'pcache'
 
 # OPTIONAL /opt/models bind point (OPTIONAL row; finetuning has none).
-declare -A BOX_HAS_MODELS=(
-  [comfyui]=1 [llama]=1 [vllm]=1 [ds4]=1 [finetuning]=0
-)
+assoc_set BOX_HAS_MODELS comfyui '1'
+assoc_set BOX_HAS_MODELS llama '1'
+assoc_set BOX_HAS_MODELS vllm '1'
+assoc_set BOX_HAS_MODELS ds4 '1'
+assoc_set BOX_HAS_MODELS finetuning '0'
 
 # The box's SETTINGS FILE, written onto /opt/config by THIS INSTALLER when it is
 # absent — before the box has ever started (s77) — and owned by the user from the
@@ -442,59 +440,52 @@ declare -A BOX_HAS_MODELS=(
 # BOX_APP) — and that is not merely a convention any more: droste::box_name
 # derives the box's own name from CFG_FILE's basename, so a box whose file were
 # named for its application would silently rename its two log files.
-declare -A BOX_CFG=(
-  [comfyui]="comfyui.cfg"
-  [llama]="llama.cfg"
-  [vllm]="vllm.cfg"
-  [ds4]="ds4.cfg"
-  [finetuning]="finetuning.cfg"
-)
+assoc_set BOX_CFG comfyui 'comfyui.cfg'
+assoc_set BOX_CFG llama 'llama.cfg'
+assoc_set BOX_CFG vllm 'vllm.cfg'
+assoc_set BOX_CFG ds4 'ds4.cfg'
+assoc_set BOX_CFG finetuning 'finetuning.cfg'
 
 # A SECOND seeded file, where the box has one. vllm's model/engine configuration
 # is its own YAML rather than a setting in vllm.cfg, and the user is told about
 # it by name; nothing else here has one. NOT a settings file — never written by
 # this installer, only named in NOTES.md so the user can find it.
-declare -A BOX_CFG_EXTRA=(
-  [comfyui]="" [llama]="" [vllm]="vllm_config.yaml" [ds4]="" [finetuning]=""
-)
+assoc_set BOX_CFG_EXTRA comfyui ''
+assoc_set BOX_CFG_EXTRA llama ''
+assoc_set BOX_CFG_EXTRA vllm 'vllm_config.yaml'
+assoc_set BOX_CFG_EXTRA ds4 ''
+assoc_set BOX_CFG_EXTRA finetuning ''
 
 # 📐 THE DROSTE-OWNED PREFIX IS `DROSTE_<APP>_*` — THE APPLICATION, NOT THE BOX.
 # It looks like the box name on four of five because the names COINCIDE;
 # finetuning is the box where the distinction is observable and it settles it —
 # every droste-owned setting there is DROSTE_JUPYTER_*, and there is no such
 # thing as a DROSTE_FINETUNING_* (targets/finetuning/build-spec says so).
-declare -A BOX_APP=(
-  [comfyui]="COMFYUI"
-  [llama]="LLAMA"
-  [vllm]="VLLM"
-  [ds4]="DS4"
-  [finetuning]="JUPYTER"
-)
+assoc_set BOX_APP comfyui 'COMFYUI'
+assoc_set BOX_APP llama 'LLAMA'
+assoc_set BOX_APP vllm 'VLLM'
+assoc_set BOX_APP ds4 'DS4'
+assoc_set BOX_APP finetuning 'JUPYTER'
 
 # One-line explanations for the prompted bind families (what lives there).
 # Reference only since the per-bind headers were dropped — kept as the record of
 # what each prompted bind actually holds.
-# shellcheck disable=SC2034
-declare -A BIND_DESC=(
-  [config]="the settings files you edit - nothing gets these back"
-  [program]="the venv + custom-node overlay uppers, model tree, logs"
-  [pcache]="scratch, slots, kv-disk, the per-box compute-cache fallback"
-  [user]="your saved ComfyUI workflows + its own UI settings"
-  [input]="source files you feed ComfyUI"
-  [output]="generated images/videos"
-  [workspace]="notebooks + trained adapters - your work"
-)
+assoc_set BIND_DESC config 'the settings files you edit - nothing gets these back'
+assoc_set BIND_DESC program 'the venv + custom-node overlay uppers, model tree, logs'
+assoc_set BIND_DESC pcache 'scratch, slots, kv-disk, the per-box compute-cache fallback'
+assoc_set BIND_DESC user 'your saved ComfyUI workflows + its own UI settings'
+assoc_set BIND_DESC input 'source files you feed ComfyUI'
+assoc_set BIND_DESC output 'generated images/videos'
+assoc_set BIND_DESC workspace 'notebooks + trained adapters - your work'
 
 # The ONE pre-first-use action (dashboard Notes column). TWO placeholders since
 # s79, because the two roots they name are two different questions: @CONFIG@ is
 # where the user goes to TYPE something, @PROGRAM@ where the box WROTE something.
-declare -A BOX_NOTE=(
-  [comfyui]=""
-  [llama]="Model: @CONFIG@/llama.cfg"
-  [vllm]="Model: @CONFIG@/vllm_config.yaml"
-  [ds4]="Model: @CONFIG@/ds4.cfg"
-  [finetuning]="Token: @PROGRAM@/logs/finetuning-serve.log (grep token=)"
-)
+assoc_set BOX_NOTE comfyui ''
+assoc_set BOX_NOTE llama 'Model: @CONFIG@/llama.cfg'
+assoc_set BOX_NOTE vllm 'Model: @CONFIG@/vllm_config.yaml'
+assoc_set BOX_NOTE ds4 'Model: @CONFIG@/ds4.cfg'
+assoc_set BOX_NOTE finetuning 'Token: @PROGRAM@/logs/finetuning-serve.log (grep token=)'
 
 IMAGE_PREFIX="ghcr.io/doctorjei/droste-"   # + <box> + "-halo:" + tag
 
@@ -607,9 +598,11 @@ HEALTH_RETRIES=3
 # later detection of a genuinely wedged probe — the same trade the start periods
 # already make. A value above the interval is safe here because the `starting`
 # state record makes a second concurrent relaunch a no-op.
-declare -A BOX_HEALTH_TIMEOUT=(
-  [comfyui]=10m [llama]=5m [vllm]=5m [ds4]=5m [finetuning]=2m
-)
+assoc_set BOX_HEALTH_TIMEOUT comfyui '10m'
+assoc_set BOX_HEALTH_TIMEOUT llama '5m'
+assoc_set BOX_HEALTH_TIMEOUT vllm '5m'
+assoc_set BOX_HEALTH_TIMEOUT ds4 '5m'
+assoc_set BOX_HEALTH_TIMEOUT finetuning '2m'
 # ⚠️ START PERIOD IS THE LOAD-BEARING NUMBER (P1 finding). Failures inside it do
 # not count, so it must comfortably cover the box's WORST first-start: these
 # services answer nothing (llama actively 503s on /health) until multi-GB
@@ -626,9 +619,11 @@ declare -A BOX_HEALTH_TIMEOUT=(
 # `server_restart` grace window — serve::restart_window_bound, B17) and cannot read this
 # file, which is the host's. ⚠️ CHANGE BOTH, and change them together: the build-spec row
 # is what the box acts on, and g1lab/probebudget.sh reddens per box when they disagree.
-declare -A BOX_HEALTH_START=(
-  [comfyui]=10m [llama]=30m [vllm]=45m [ds4]=90m [finetuning]=5m
-)
+assoc_set BOX_HEALTH_START comfyui '10m'
+assoc_set BOX_HEALTH_START llama '30m'
+assoc_set BOX_HEALTH_START vllm '45m'
+assoc_set BOX_HEALTH_START ds4 '90m'
+assoc_set BOX_HEALTH_START finetuning '5m'
 # Graceful stop: distrobox-init does NOT forward SIGTERM to the served process
 # (P1 finding 4), so on `podman stop` the service is killed rather than asked to
 # exit. distrobox-init itself answers SIGTERM promptly (0.32 s measured), so a
@@ -644,10 +639,11 @@ STOP_TIMEOUT=20
 # Reference only since Data Mapping became a WHOLE-INSTALL decision (it is asked
 # once, for the most primary path, and applied to the rest), so its copy-mode row
 # quotes the install-wide range rather than one box's share.
-# shellcheck disable=SC2034
-declare -A BOX_COPY_GB=(
-  [comfyui]=14 [llama]=1 [vllm]=15 [ds4]=1 [finetuning]=16
-)
+assoc_set BOX_COPY_GB comfyui '14'
+assoc_set BOX_COPY_GB llama '1'
+assoc_set BOX_COPY_GB vllm '15'
+assoc_set BOX_COPY_GB ds4 '1'
+assoc_set BOX_COPY_GB finetuning '16'
 FUSE_SPEED_NOTE="~30% on app files; models unaffected"  # TODO(Jei-tune)
 
 # Filesystems kernel overlayfs rejects as an upper (the ecryptfs lesson).

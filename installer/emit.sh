@@ -355,7 +355,7 @@ mitigation_line() {  # box
   local box=$1
   local mode=$(assoc_get CFG_MODE "$box") fs cats="" i n got k
   local -a labels=()
-  got=" ${MIT_LABELS[$box]:-} "
+  got=" $(assoc_get MIT_LABELS "$box") "
   # Listed in reading order, not in the order the paths happened to be asked.
   for k in $MIT_ORDER; do
     [[ $got == *" $k "* ]] && labels+=("$k")
@@ -364,7 +364,7 @@ mitigation_line() {  # box
   [[ $n -eq 0 ]] && return 0
   [[ -z $mode ]] && mode=$MIT_ALL
   [[ -z $mode ]] && return 0
-  fs=${MIT_FS[$box]:-}
+  fs=$(assoc_get MIT_FS "$box")
   [ -n "$fs" ] || fs=$(assoc_get CFG_FS "$box")
   [ -n "$fs" ] || fs=unknown
   # One item stands alone, two are joined with "and", three or more take the

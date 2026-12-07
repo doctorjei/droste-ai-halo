@@ -17,11 +17,15 @@ tuish_need ui contract paths
 
 select_boxes() {
   local box tok idx clean bad dw
-  declare -A want=()
+  # The boxes asked for, as a SET: a space-wrapped list (" a b "), member by
+  # `case`, the same idiom shmenu's palette keeps its role names in. A box named
+  # twice is listed twice and is still one member — only membership and
+  # emptiness are ever asked, and SELECTED below takes its ORDER from BOXES.
+  local want=' '
   if [[ ${#ARG_BOXES[@]} -gt 0 ]]; then
     for tok in "${ARG_BOXES[@]}"; do
       [[ -n "$(assoc_get BOX_HOST_PORT "$tok")" ]] || die "unknown box: $tok"
-      want[$tok]=1
+      want="$want$tok "
     done
   else
     say ""
@@ -51,7 +55,7 @@ select_boxes() {
     while :; do
       ask_text "Select boxes - names or numbers, space-separated" All
       [[ -z $ANS ]] && ANS=All
-      want=()
+      want=' '
       bad=""
       # Separators first, then one token per word.
       clean=${ANS//[!a-zA-Z0-9]/ }
@@ -68,16 +72,16 @@ select_boxes() {
         # cannot drift apart; the "All" index follows the list instead of being
         # a hardcoded 6 that a sixth box would silently collide with.
         if [[ ${tok,,} == all ]]; then
-          for box in "${BOXES[@]}"; do want[$box]=1; done
+          for box in "${BOXES[@]}"; do want="$want$box "; done
         elif [[ $tok =~ ^[[:digit:]]{1,3}$ ]]; then
           # 10# so a typed 08 is eight rather than a base error; the {1,3} cap
           # keeps the value far below any overflow.
           idx=$((10#$tok))
-          if   (( idx >= 1 && idx <= ${#BOXES[@]} )); then want[${BOXES[$((idx-1))]}]=1
-          elif (( idx == ${#BOXES[@]} + 1 )); then for box in "${BOXES[@]}"; do want[$box]=1; done
+          if   (( idx >= 1 && idx <= ${#BOXES[@]} )); then want="$want${BOXES[$((idx-1))]} "
+          elif (( idx == ${#BOXES[@]} + 1 )); then for box in "${BOXES[@]}"; do want="$want$box "; done
           else bad="$bad $tok"; fi
         elif [[ -n "$(assoc_get BOX_HOST_PORT "${tok,,}")" ]]; then
-          want[${tok,,}]=1
+          want="$want${tok,,} "
         else
           bad="$bad $tok"
         fi
@@ -91,7 +95,7 @@ select_boxes() {
       # answer away before it could be named back, the loop used to re-prompt in
       # SILENCE — the user sees their input vanish and is told nothing, which is
       # the one outcome this installer never gets to have.
-      if [[ ${#want[@]} -eq 0 ]]; then
+      if [[ $want == ' ' ]]; then
         subnote "Unrecognized: $ANS $EMD use the names or numbers above."
         continue
       fi
@@ -100,7 +104,7 @@ select_boxes() {
   fi
   SELECTED=()
   for box in "${BOXES[@]}"; do
-    [[ -n "${want[$box]:-}" ]] && SELECTED+=("$box")
+    case "$want" in *" $box "*) SELECTED+=("$box") ;; esac
   done
   return 0
 }

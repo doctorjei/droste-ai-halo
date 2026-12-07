@@ -41,7 +41,8 @@ auto_label() {  # label
 
 # Which labels of a box ended up on an overlay-hostile filesystem, and the
 # filesystem that triggered it (both feed the mitigation line under the box).
-declare -A MIT_LABELS MIT_FS
+# MIT_LABELS (assoc map): box → space-separated labels on a hostile filesystem
+# MIT_FS     (assoc map): box → the filesystem type that triggered it
 
 # Settle ONE bind path of a box: pick it (automated, pattern-filled, or asked),
 # make sure it exists, and answer its filesystem question. Sets PATHS[box:label]
@@ -104,8 +105,8 @@ set_bind_path() {  # box label [force-prompt]
       assoc_set CFG_FS "$box" "$FSTYPE"
       if overlay_hostile_fs "$FSTYPE"; then
         assoc_set CFG_MODE "$box" "$(assoc_get EXD_MODE "$box")"
-        MIT_LABELS[$box]="${MIT_LABELS[$box]:-} $label"
-        MIT_FS[$box]=$FSTYPE
+        assoc_set MIT_LABELS "$box" "$(assoc_get MIT_LABELS "$box") $label"
+        assoc_set MIT_FS "$box" "$FSTYPE"
       fi
       return 0
     fi
@@ -139,8 +140,8 @@ set_bind_path() {  # box label [force-prompt]
       # the status of the whole compound, and this script runs under `set -e`.
       if [[ -z "$(assoc_get CFG_MODE "$box")" ]]; then assoc_set CFG_MODE "$box" "$MIT_MODE"; fi
     else
-      MIT_LABELS[$box]="${MIT_LABELS[$box]:-} $label"
-      MIT_FS[$box]=$FSTYPE
+      assoc_set MIT_LABELS "$box" "$(assoc_get MIT_LABELS "$box") $label"
+      assoc_set MIT_FS "$box" "$FSTYPE"
     fi
   elif [[ $label == program ]]; then
     assoc_set CFG_MODE "$box" ""

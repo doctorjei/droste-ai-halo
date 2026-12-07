@@ -662,11 +662,16 @@ cfg_quote() {  # VALUE [PREFERRED-QUOTE] → 0 + CFG_QUOTED, 1 when unrepresenta
 # LLAMA_ARG_*, VLLM_*, HF_*, XDG_*. Lower case is prose: a comment explaining
 # `n_ctx=0` is not a setting, and matching it would make the marker fire on a
 # reworded sentence.
-declare -A CFG_SHAPE=()
+# CFG_SHAPE is a SET of names, kept as a space-wrapped list (" A B ") and tested
+# by `case` — shmenu's own idiom for a name set (palette.sh's _palette_names).
+# ⚠️ ITS ORDER IS THE FILE'S ORDER. It was a bash associative array, which
+# iterates in HASH order; no other shell can reproduce that, so the two lists
+# cfg_shape_differs prints now name settings in the order the file has them.
+CFG_SHAPE=' '
 CFG_SHAPE_N=0
-cfg_shape() {  # FILE → 0 + CFG_SHAPE holding one key per setting name present
+cfg_shape() {  # FILE → 0 + CFG_SHAPE holding each setting name present, once
   local f=$1 line
-  CFG_SHAPE=(); CFG_SHAPE_N=0
+  CFG_SHAPE=' '; CFG_SHAPE_N=0
   [[ -f $f && -r $f ]] || return 1
   # `|| [[ -n $line ]]` — a last line with no trailing newline IS a line, the
   # same rule the reader above keeps (contract §5).
@@ -674,10 +679,11 @@ cfg_shape() {  # FILE → 0 + CFG_SHAPE holding one key per setting name present
     # `if`, never `[[ … ]] && continue`: a false test as the last command of a
     # loop body is the status of the whole loop, and this runs under `set -e`.
     if [[ $line =~ ^[[:space:]]*#?[[:space:]]*(export[[:space:]]+)?([A-Z][A-Z0-9_]*)= ]]; then
-      if [[ -z ${CFG_SHAPE[${BASH_REMATCH[2]}]:-} ]]; then
-        CFG_SHAPE[${BASH_REMATCH[2]}]=1
-        CFG_SHAPE_N=$((CFG_SHAPE_N + 1))
-      fi
+      case "$CFG_SHAPE" in
+        *" ${BASH_REMATCH[2]} "*) ;;
+        *) CFG_SHAPE="$CFG_SHAPE${BASH_REMATCH[2]} "
+           CFG_SHAPE_N=$((CFG_SHAPE_N + 1)) ;;
+      esac
     fi
   done < "$f"
   return 0
@@ -689,17 +695,18 @@ cfg_shape() {  # FILE → 0 + CFG_SHAPE holding one key per setting name present
 CFG_SHAPE_ADDED=""   # names the shipped template has and the user's file lacks
 CFG_SHAPE_GONE=""    # names the user's file has and the shipped template lacks
 cfg_shape_differs() {  # TEMPLATE FILE → 0 when the surfaces differ, else 1
-  local tmpl=$1 file=$2 name
-  local -A t=()
+  local tmpl=$1 file=$2 name t
   CFG_SHAPE_ADDED="" CFG_SHAPE_GONE=""
   cfg_shape "$tmpl" || return 1
-  for name in ${CFG_SHAPE[@]+"${!CFG_SHAPE[@]}"}; do t[$name]=1; done
+  t=$CFG_SHAPE
   cfg_shape "$file" || return 1
-  for name in ${t[@]+"${!t[@]}"}; do
-    if [[ -z ${CFG_SHAPE[$name]:-} ]]; then CFG_SHAPE_ADDED="$CFG_SHAPE_ADDED $name"; fi
+  # Unquoted on purpose: the names are [A-Z][A-Z0-9_]* by construction, so they
+  # split on the spaces and nothing in them can glob.
+  for name in $t; do
+    case "$CFG_SHAPE" in *" $name "*) ;; *) CFG_SHAPE_ADDED="$CFG_SHAPE_ADDED $name" ;; esac
   done
-  for name in ${CFG_SHAPE[@]+"${!CFG_SHAPE[@]}"}; do
-    if [[ -z ${t[$name]:-} ]]; then CFG_SHAPE_GONE="$CFG_SHAPE_GONE $name"; fi
+  for name in $CFG_SHAPE; do
+    case "$t" in *" $name "*) ;; *) CFG_SHAPE_GONE="$CFG_SHAPE_GONE $name" ;; esac
   done
   CFG_SHAPE_ADDED=${CFG_SHAPE_ADDED# }
   CFG_SHAPE_GONE=${CFG_SHAPE_GONE# }

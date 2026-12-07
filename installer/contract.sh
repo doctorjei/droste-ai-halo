@@ -263,7 +263,7 @@ step_log_root() {   # → the root the installer's own step logs live under
 # installer works with no repo checkout and before any image is pulled; on any
 # drift, the build-specs win. Keep in sync (reviewed against d823b8b).
 
-BOXES=(comfyui llama vllm ds4 finetuning)
+BOXES="comfyui llama vllm ds4 finetuning"
 
 assoc_set BOX_PITCH comfyui 'ComfyUI web UI — image/video generation'
 assoc_set BOX_PITCH llama 'llama.cpp server — GGUF LLMs (turboquant fork)'

@@ -155,7 +155,7 @@ stale_pcache() {  # box dir → 0 when the clear has something to do
 # a box that is being KEPT is frozen and is not asked about here or anywhere.
 stale_any() {
   local box
-  for box in ${CONFIGURE[@]+"${CONFIGURE[@]}"}; do
+  for box in $CONFIGURE; do
     stale_pcache "$box" "$(path_default "$box" pcache)" && return 0
   done
   return 1

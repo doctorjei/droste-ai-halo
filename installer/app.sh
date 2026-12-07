@@ -10,7 +10,7 @@ _tuish_src_dir="$_toolkit"
 . "$_tuish_src_dir/compat.sh"
 _tuish_src_dir="$(cd "$(dirname "$0")" && pwd)"
 _tuish_mod_path="$_toolkit"
-tuish_need assoc contract dryrun paths ui state preflight cfg existing interview relocate emit execute pull ladder report main
+tuish_need assoc list contract dryrun paths ui state preflight cfg existing interview relocate emit execute pull ladder report main
 #@bundle-end
 
 # The role table is re-themed to droste's shades. The general palette ships
@@ -378,7 +378,7 @@ if [[ $ANSI -eq 1 ]]; then palette_on; else palette_off; fi
 
 # The options themselves. --ascii was already read above; it is matched again
 # here only so it does not fall through to the box list.
-ARG_BOXES=()
+ARG_BOXES=""
 # ⚠️ ASSIGNED HERE AND NOWHERE ELSE, AND THAT IS A LAYERING CONSTRAINT RATHER
 # than a preference: a SHOUTING-CASE name assigned outside this layer is a
 # droste global it may not read. So a flag assigned in dryrun.sh would become a
@@ -398,7 +398,7 @@ for arg in "$@"; do
     --dry-run) ARG_DRY_RUN=1 ;;
     -h|--help) usage; exit 0 ;;
     -*) printf '%s: unknown option: %s\n' "$UI_PROG" "$arg" >&2; usage >&2; exit 2 ;;
-    *) ARG_BOXES+=("$arg") ;;
+    *) list_add ARG_BOXES "$arg" ;;
   esac
 done
 # 🚨 A LINE THAT CANNOT FIT ON ONE ROW MUST NOT BE REPAINTED (Jei, s66): "if the

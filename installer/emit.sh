@@ -38,7 +38,7 @@ ask_port() {  # box default → ANS_PORT
     ANS=$((10#$ANS))
     other=""
     local b
-    for b in "${BOXES[@]}"; do
+    for b in $BOXES; do
       [[ $b == "$box" ]] && continue
       [[ "$(assoc_get CFG_PORT "$b")" == "$ANS" ]] && other=$b
     done

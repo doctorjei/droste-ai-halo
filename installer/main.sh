@@ -36,22 +36,22 @@ main() {
   # here — after Box Options, before the first question it feeds.
   seed_globals
 
-  if [[ ${#CONFIGURE[@]} -gt 0 || ${#KEEP[@]} -gt 0 ]]; then
+  if [[ -n $CONFIGURE || -n $KEEP ]]; then
     local box
-    if [[ ${#CONFIGURE[@]} -gt 0 ]]; then
+    if [[ -n $CONFIGURE ]]; then
       # 🗄️ A global_mitigation() call stood here, walking every path General Setup
       # had collected to find the one to raise the filesystem question on. Each of
       # those paths settles its own filesystem at the moment it is answered now
       # (ask_path_settled), so there is nothing left for a later pass to find.
       general_setup
-      for box in "${CONFIGURE[@]}"; do
+      for box in $CONFIGURE; do
         configure_box "$box"
       done
     fi
     # Kept boxes: reuse their recorded config so the ladder can pull/create/
     # start them (e.g. a prior "write only" run) without rewriting anything.
-    for box in "${KEEP[@]}"; do hydrate_keep "$box"; done
-    if [[ ${#CONFIGURE[@]} -eq 0 ]]; then
+    for box in $KEEP; do hydrate_keep "$box"; done
+    if [[ -z $CONFIGURE ]]; then
       say ""
       printf '%sAll selected boxes kept as-is %s definitions unchanged.%s\n' \
         "$C_TEXT" "$EMD" "$RESET"

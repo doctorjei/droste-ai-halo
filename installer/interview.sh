@@ -13,17 +13,19 @@
 if test -n "${_tuish_interview_loaded:-}"; then return 0; fi
 _tuish_interview_loaded=1
 
-tuish_need ui contract paths
+tuish_need ui list contract paths
 
 select_boxes() {
-  local box tok idx clean bad dw
+  local box tok idx clean bad dw rest nbox pick
   # The boxes asked for, as a SET: a space-wrapped list (" a b "), member by
   # `case`, the same idiom shmenu's palette keeps its role names in. A box named
   # twice is listed twice and is still one member — only membership and
   # emptiness are ever asked, and SELECTED below takes its ORDER from BOXES.
   local want=' '
-  if [[ ${#ARG_BOXES[@]} -gt 0 ]]; then
-    for tok in "${ARG_BOXES[@]}"; do
+  if [[ -n $ARG_BOXES ]]; then
+    rest=$ARG_BOXES
+    while [[ -n $rest ]]; do
+      tok=${rest%%"$LIST_RS"*}; rest=${rest#*"$LIST_RS"}
       [[ -n "$(assoc_get BOX_HOST_PORT "$tok")" ]] || die "unknown box: $tok"
       want="$want$tok "
     done
@@ -41,7 +43,7 @@ select_boxes() {
     printf '  %s %-5s%-13s%-13s%-*s%-5s%s\n' \
       "$C_SUB" "#" "Container" "Service" "$dw" "Description" "Port" "$RESET"
     idx=1
-    for box in "${BOXES[@]}"; do
+    for box in $BOXES; do
       printf '  %s[%s%d%s]%s   %s%-13s%s%-13s%s%-*s%s%s%s\n' \
         "$C_TBRK" "$C_TIDX" "$idx" "$C_TBRK" "$RESET" \
         "$C_CTR" "$box" "$C_SVCN" "$(assoc_get BOX_SERVICE "$box")" \
@@ -72,13 +74,19 @@ select_boxes() {
         # cannot drift apart; the "All" index follows the list instead of being
         # a hardcoded 6 that a sixth box would silently collide with.
         if [[ ${tok,,} == all ]]; then
-          for box in "${BOXES[@]}"; do want="$want$box "; done
+          for box in $BOXES; do want="$want$box "; done
         elif [[ $tok =~ ^[[:digit:]]{1,3}$ ]]; then
           # 10# so a typed 08 is eight rather than a base error; the {1,3} cap
           # keeps the value far below any overflow.
           idx=$((10#$tok))
-          if   (( idx >= 1 && idx <= ${#BOXES[@]} )); then want="$want${BOXES[$((idx-1))]} "
-          elif (( idx == ${#BOXES[@]} + 1 )); then for box in "${BOXES[@]}"; do want="$want$box "; done
+          # One pass over BOXES yields both its count and the idx-th name.
+          nbox=0 pick=""
+          for box in $BOXES; do
+            nbox=$((nbox + 1))
+            if [[ $nbox -eq $idx ]]; then pick=$box; fi
+          done
+          if   (( idx >= 1 && idx <= nbox )); then want="$want$pick "
+          elif (( idx == nbox + 1 )); then for box in $BOXES; do want="$want$box "; done
           else bad="$bad $tok"; fi
         elif [[ -n "$(assoc_get BOX_HOST_PORT "${tok,,}")" ]]; then
           want="$want${tok,,} "
@@ -102,9 +110,9 @@ select_boxes() {
       break
     done
   fi
-  SELECTED=()
-  for box in "${BOXES[@]}"; do
-    case "$want" in *" $box "*) SELECTED+=("$box") ;; esac
+  SELECTED=""
+  for box in $BOXES; do
+    case "$want" in *" $box "*) SELECTED="${SELECTED:+$SELECTED }$box" ;; esac
   done
   return 0
 }
@@ -136,9 +144,9 @@ kmr_cluster() {  # k|m|r
 box_options() {  # box-with-settings...
   local -a have=("$@")
   local box letters="Krm" choice all=1 act pl
-  CONFIGURE=()
-  KEEP=()
-  for box in "${SELECTED[@]}"; do assoc_set ACTION "$box" ""; done
+  CONFIGURE=""
+  KEEP=""
+  for box in $SELECTED; do assoc_set ACTION "$box" ""; done
   if [[ ${#have[@]} -gt 0 ]]; then
     say ""
     printf '  %s%s%s\n' "$C_HDR" "Box Options" "$RESET"
@@ -182,11 +190,11 @@ box_options() {  # box-with-settings...
       done
     fi
   fi
-  for box in "${SELECTED[@]}"; do
+  for box in $SELECTED; do
     [[ -n "$(assoc_get ACTION "$box")" ]] || assoc_set ACTION "$box" new
     case "$(assoc_get ACTION "$box")" in
-      keep) KEEP+=("$box") ;;
-      *)    CONFIGURE+=("$box") ;;
+      keep) KEEP="${KEEP:+$KEEP }$box" ;;
+      *)    CONFIGURE="${CONFIGURE:+$CONFIGURE }$box" ;;
     esac
   done
   return 0
@@ -200,7 +208,7 @@ box_options() {  # box-with-settings...
 existing_settings() {
   local box
   local -a haveset=()
-  for box in "${SELECTED[@]}"; do
+  for box in $SELECTED; do
     assoc_has EX_INI "$box" && haveset+=("$box")
   done
   # The SECTION is drawn only when a selected box has settings to ask about.
@@ -264,14 +272,14 @@ SEED_HF="" SEED_COMPUTE="" SEED_MODELS=""   # SEED_MODELS "" = None (no bind)
 # came out of a fallback should say so — a silent flip to N with a factory
 # example reads exactly like a broken read-back, which is how it was reported.
 SEED_NOBASE_DATA="" SEED_NOBASE_PCACHE=""
-SEED_SRC=()                  # the boxes whose files may seed anything at all
+SEED_SRC=""                  # the boxes whose files may seed anything at all
 
 # Selected AND modify — the only boxes a default may be read from.
 seed_sources() {
   local box
-  SEED_SRC=()
-  for box in "${SELECTED[@]}"; do
-    [[ "$(assoc_get ACTION "$box")" == modify ]] && SEED_SRC+=("$box")
+  SEED_SRC=""
+  for box in $SELECTED; do
+    [[ "$(assoc_get ACTION "$box")" == modify ]] && SEED_SRC="${SEED_SRC:+$SEED_SRC }$box"
   done
   return 0
 }
@@ -307,7 +315,7 @@ shape_base() {  # box leaf path → base | "-"
 # the family's shape (or disagree about the base).
 family_base() {   # leaf...
   local leaf box p base first="" seen=0
-  for box in ${SEED_SRC[@]+"${SEED_SRC[@]}"}; do
+  for box in $SEED_SRC; do
     for leaf in "$@"; do
       p=$(assoc_get EXD_PATH "${box}_${leaf}")
       [[ -n $p ]] || continue
@@ -360,7 +368,7 @@ family_base() {   # leaf...
 # substitution, so it cannot hand anything back out of band.
 family_example() {   # leaf... → 0, 1 or 2 lines ("" when nothing is recorded)
   local leaf box p base first="" firstbase=""
-  for box in ${SEED_SRC[@]+"${SEED_SRC[@]}"}; do
+  for box in $SEED_SRC; do
     for leaf in "$@"; do
       p=$(assoc_get EXD_PATH "${box}_${leaf}")
       [[ -n $p ]] || continue
@@ -401,7 +409,7 @@ family_dominant() {  # leaf... → base ("" when nothing is well-shaped)
   # already holds each distinct base once, first-seen, so a position is a name.
   # Cleared on entry: assoc maps are GLOBAL.
   assoc_clear _fd_count
-  for box in ${SEED_SRC[@]+"${SEED_SRC[@]}"}; do
+  for box in $SEED_SRC; do
     for leaf in "$@"; do
       p=$(assoc_get EXD_PATH "${box}_${leaf}")
       [[ -n $p ]] || continue
@@ -453,23 +461,23 @@ seed_globals() {
   # somewhere unusual leaves the data and the caches exactly where they were.
   SEED_DATA_BASE=$(factory_root data)
   SEED_PCACHE_BASE=$(factory_root pcache)
-  [[ ${#SEED_SRC[@]} -eq 0 ]] && return 0
+  [[ -z $SEED_SRC ]] && return 0
   # Each seed is the recorded path AS RECORDED — the prompt below offers that
   # string, and an empty answer hands the same string back to abs_path, so a
   # box that is left alone keeps the spelling it was set up with.
-  for box in "${SEED_SRC[@]}"; do
+  for box in $SEED_SRC; do
     assoc_has EXD_PATH "${box}_hf" && { SEED_HF=$(assoc_get EXD_PATH "${box}_hf"); break; }
   done
-  for box in "${SEED_SRC[@]}"; do
+  for box in $SEED_SRC; do
     assoc_has EXD_PATH "${box}_caches" && { SEED_COMPUTE=$(assoc_get EXD_PATH "${box}_caches"); break; }
   done
   # A recorded /opt/models bind IS the answer: it comes back as the prompt's
   # default, so an empty answer keeps the share exactly where it was.
-  for box in "${SEED_SRC[@]}"; do
+  for box in $SEED_SRC; do
     assoc_has EXD_PATH "${box}_models" && { SEED_MODELS=$(assoc_get EXD_PATH "${box}_models"); break; }
   done
   # Ports: wholesale defaults only if nothing recorded moved off them.
-  for box in "${SEED_SRC[@]}"; do
+  for box in $SEED_SRC; do
     if assoc_has EXD_PORT "$box" && [[ "$(assoc_get EXD_PORT "$box")" != "$(assoc_get BOX_HOST_PORT "$box")" ]]; then
       SEED_PORTS=N
       break
@@ -478,7 +486,7 @@ seed_globals() {
   # The two three-way questions: unanimous seed boxes seed their own answer,
   # a split seeds "case-by-case" (which is what the split IS).
   yes=0 no=0
-  for box in "${SEED_SRC[@]}"; do
+  for box in $SEED_SRC; do
     assoc_has EXD_BOXSV "$box" && yes=$((yes + 1)) || no=$((no + 1))
   done
   if [[ $yes -gt 0 && $no -gt 0 ]]; then SEED_SERVE=c
@@ -488,7 +496,7 @@ seed_globals() {
   # Host boot is only meaningful for boxes that serve at box start (the
   # invariant), so only those boxes get a vote here.
   yes=0 no=0
-  for box in "${SEED_SRC[@]}"; do
+  for box in $SEED_SRC; do
     assoc_has EXD_BOXSV "$box" || continue
     assoc_has EXD_HSTSV "$box" && yes=$((yes + 1)) || no=$((no + 1))
   done
@@ -833,7 +841,7 @@ MIT_ASKED=0
 MIT_MODE=""       # result of the last mitigate_path call ("" = nothing needed)
 # Directories already settled, in the spelling they were answered in. A user who
 # answers two questions with ONE directory is asked about it once.
-MIT_SEEN=()
+MIT_SEEN=""
 
 # The Data Mapping section: shown for a writable path that lands on a filesystem
 # kernel overlayfs will not take, at the moment that path is answered, and again
@@ -922,11 +930,13 @@ mitigate_path() {  # dir
 # decide path by path.
 
 mit_seen() {  # dir → 0 when a directory already settled is this same directory
-  local d
+  local d rest
   # `if`, not `[[ … ]] &&`: an empty list is the ORDINARY case at the first path,
   # and this script runs under `set -e`.
-  if [[ ${#MIT_SEEN[@]} -eq 0 ]]; then return 1; fi
-  for d in "${MIT_SEEN[@]}"; do
+  if [[ -z $MIT_SEEN ]]; then return 1; fi
+  rest=$MIT_SEEN
+  while [[ -n $rest ]]; do
+    d=${rest%%"$LIST_RS"*}; rest=${rest#*"$LIST_RS"}
     same_dir "$d" "$1" && return 0
   done
   return 1
@@ -949,7 +959,7 @@ mit_settle() {  # dir → 0 settled · 2 the user asked for a new path
   mit_seen "$1" && return 0
   mitigate_path "$1" || rc=$?
   if [[ $rc -eq 2 ]]; then return 2; fi
-  MIT_SEEN+=("$1")
+  list_add MIT_SEEN "$1"
   return 0
 }
 

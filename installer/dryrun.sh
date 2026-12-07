@@ -64,7 +64,7 @@
 if test -n "${_tuish_dryrun_loaded:-}"; then return 0; fi
 _tuish_dryrun_loaded=1
 
-tuish_need ui
+tuish_need ui list
 
 dry::on() { [[ ${ARG_DRY_RUN:-0} -eq 1 ]]; }
 
@@ -169,12 +169,14 @@ dry::dir_sim() {   # spelled resolved
 # one absent path compare SAME, an absent path under a symlinked existing
 # ancestor compares SAME against its resolved twin, and two genuinely different
 # absent paths compare DIFFERENT.
-DRY_DIRS=()
+DRY_DIRS=""
 
 dry::modelled() {   # spelled → 0 when this run has already put it there
-  local d
+  local d rest
   dry::on || return 1
-  for d in ${DRY_DIRS[@]+"${DRY_DIRS[@]}"}; do
+  rest=$DRY_DIRS
+  while [[ -n $rest ]]; do
+    d=${rest%%"$LIST_RS"*}; rest=${rest#*"$LIST_RS"}
     path_within "$d" "$1" && return 0
   done
   return 1
@@ -186,7 +188,7 @@ dry::modelled() {   # spelled → 0 when this run has already put it there
 dry::model_dir() {   # spelled → record a directory this run would have created
   dry::on || return 0
   dry::modelled "$1" && return 0
-  DRY_DIRS+=("$1")
+  list_add DRY_DIRS "$1"
   return 0
 }
 

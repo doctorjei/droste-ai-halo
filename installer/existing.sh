@@ -182,7 +182,7 @@ parse_host_unit() {  # box
 
 detect_existing() {
   local box state
-  for box in "${BOXES[@]}"; do
+  for box in $BOXES; do
     [[ -f $(fs_path "$(ini_file "$box")") ]] && assoc_set EX_INI "$box" 1
     if [[ -n $RUNTIME ]]; then
       state=$("$RUNTIME" ps -a --filter "name=^$(box_ctr "$box")\$" \
@@ -203,7 +203,7 @@ detect_existing() {
 detected_block() {
   local box
   local -a ini=()
-  for box in "${BOXES[@]}"; do
+  for box in $BOXES; do
     assoc_has EX_INI "$box" && ini+=("$box")
   done
   [[ ${#ini[@]} -eq 0 ]] && return 0

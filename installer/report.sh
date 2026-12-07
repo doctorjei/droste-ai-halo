@@ -41,7 +41,7 @@ write_notes() {
     printf '\n## Your installation\n\n'
     printf '| Box | Start w Box | Start w Host | Port | Config dir | Program dir | Cache dir |\n'
     printf '|---|---|---|---|---|---|---|\n'
-    for box in "${SELECTED[@]}"; do
+    for box in $SELECTED; do
       port=$(box_port_disp "$box")
       bs=$(yn_word "$(box_boxsv "$box")")
       hs=$(yn_word "$(box_hstsv "$box")")
@@ -130,7 +130,7 @@ write_notes() {
     printf '    podman ps                  # STATUS shows the healthcheck\n'
     printf '    distrobox enter <name>     # interactive shell in the box\n\n'
     printf 'Names:\n'
-    for box in "${SELECTED[@]}"; do
+    for box in $SELECTED; do
       printf '  %s\n' "$(box_ctr "$box")"
     done
     printf '\n## Starting and stopping the server\n\n'
@@ -152,7 +152,7 @@ write_notes() {
     printf 'interactive only, nothing is launched); PORT is the port the server\n'
     printf 'BINDS — these boxes share the host network, so nothing is remapped.\n'
     printf 'Yours, from the answers you gave this run:\n\n'
-    for box in "${SELECTED[@]}"; do
+    for box in $SELECTED; do
       conf=$(assoc_get PATHS "${box}_config")
       [ -n "$conf" ] || conf=$(assoc_get EXD_PATH "${box}_config")
       [ -n "$conf" ] || conf='<config-dir>'
@@ -193,7 +193,7 @@ write_notes() {
     printf 'port or free that one; each restart retries.\n\n'
     printf 'The START PERIOD is generous on purpose (these services answer\n'
     printf 'nothing while they load multi-GB weights; llama even answers 503):\n\n'
-    for box in "${SELECTED[@]}"; do
+    for box in $SELECTED; do
       printf '    %-12s %s\n' "$box" "$(assoc_get BOX_HEALTH_START "$box")"
     done
     printf '\nInspect it with `podman inspect --format "{{json .State.Health}}"`.\n'
@@ -209,7 +209,7 @@ write_notes() {
     printf 'that a clean shutdown would flush, so this is politeness rather than\n'
     printf 'protection.\n'
     printf '\n## Per-box quickstart\n'
-    for box in "${SELECTED[@]}"; do
+    for box in $SELECTED; do
       # Every path named in this block is a CONFIG file, so it is the config dir
       # that is resolved here — the program dir holds nothing anyone is told to
       # open before a first run.
@@ -288,7 +288,7 @@ write_notes() {
       esac
     done
     printf '\n## Recreate one-liners\n\n'
-    for box in "${SELECTED[@]}"; do
+    for box in $SELECTED; do
       # The test resolves; the line printed does NOT — it is a command the
       # reader pastes into a shell, which expands a ~ itself.
       if [[ -f $(fs_path "$(ini_file "$box")") ]]; then
@@ -335,7 +335,7 @@ write_notes() {
     printf -- '- Date: %s; emit dir: `%s`; runtime: %s%s.\n' \
       "$(date +%F)" "$EMIT_DIR" "${RUNTIME:-none}" \
       "$([[ $ROOTLESS -eq 1 ]] && echo ' (rootless)')"
-    for box in "${CONFIGURE[@]}"; do
+    for box in $CONFIGURE; do
       note=""
       fs=$(assoc_get CFG_FS "$box")
       case "$(assoc_get CFG_MODE "$box")" in
@@ -488,7 +488,7 @@ dash_table() {   # with-on(0|1)
   [[ $on -eq 1 ]] && head+=$(pad_cell_u "On" 2 4)
   head+=$(pad_cell_u "BoxSv" 5 7)$(pad_cell_u "$hl" ${#hl} 7)$(pad_cell_u "Port" 4 6)
   printf '%s%s%s%s\n' "$head" "$C_HDR" "Important Notes" "$RESET"
-  for box in "${SELECTED[@]}"; do
+  for box in $SELECTED; do
     glyph=()
     if [[ $on -eq 1 ]]; then
       st=$(box_state "$box")
@@ -602,7 +602,7 @@ dash_recreate() {   # title
 # then stop seeing on the run where it says something else.
 dash_outstanding() {
   local box first=1
-  for box in "${SELECTED[@]}"; do
+  for box in $SELECTED; do
     [ "$(assoc_get CLEAR_UNDONE "$box")" = 1 ] || continue
     if [[ $first -eq 1 ]]; then
       first=0

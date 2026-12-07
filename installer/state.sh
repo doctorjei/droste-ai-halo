@@ -32,9 +32,9 @@ tuish_need assoc ui
 # close; it must be impossible for one to evaporate in silence.
 # CLEAR_WANT (assoc map): box → 1 when the user said yes to clearing it
 # CLEAR_UNDONE (assoc map): box → 1 when that yes could NOT be carried out
-SELECTED=()                  # chosen boxes, canonical order
-CONFIGURE=()                 # SELECTED minus keeps (definitions (re)generated)
-KEEP=()                      # kept boxes (untouched files; ladder still offered)
+SELECTED=""                  # chosen boxes, canonical order
+CONFIGURE=""                 # SELECTED minus keeps (definitions (re)generated)
+KEEP=""                      # kept boxes (untouched files; ladder still offered)
 HF_CACHE=""
 # The box user's home AS THE CONTAINER SEES IT. distrobox mounts the real home
 # out of /etc/passwd, which is not necessarily what $HOME is spelled as: a login

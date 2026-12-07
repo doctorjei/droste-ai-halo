@@ -9,7 +9,7 @@ tuish_need ui contract existing paths relocate emit execute pull
 
 is_configured() {  # box → 0 when it is in CONFIGURE
   local b
-  for b in ${CONFIGURE[@]+"${CONFIGURE[@]}"}; do
+  for b in $CONFIGURE; do
     [[ $b == "$1" ]] && return 0
   done
   return 1
@@ -395,8 +395,8 @@ execute() {
   section "Executing"
   # Ladder acts on (re)configured boxes AND kept boxes (kept = pull/create/
   # start from their existing, un-rewritten definitions), in canonical order.
-  for b in "${BOXES[@]}"; do
-    for box in "${CONFIGURE[@]}" "${KEEP[@]}"; do
+  for b in $BOXES; do
+    for box in $CONFIGURE $KEEP; do
       [[ $box == "$b" ]] && { ladder+=("$b"); break; }
     done
   done
@@ -408,9 +408,9 @@ execute() {
   # rung that never creates a box has nowhere to put them yet. The ini's
   # `# droste-setup: port=… box-start=…` record line carries them meanwhile, and
   # is what the next run reads back.
-  if [[ ${#CONFIGURE[@]} -gt 0 ]]; then
+  if [[ -n $CONFIGURE ]]; then
     exec_hdr "Writing Configuration Files"
-    for box in "${CONFIGURE[@]}"; do
+    for box in $CONFIGURE; do
       emit_ini "$box"
     done
   fi
@@ -420,7 +420,7 @@ execute() {
   # later run, or by hand from the ini). A (re)configured box needs a step when
   # it asked for host boot — or when it has a unit from a previous run and just
   # asked NOT to.
-  for box in "${CONFIGURE[@]}"; do
+  for box in $CONFIGURE; do
     if assoc_has CFG_HSTSV "$box" || [[ -f $(unit_file "$box") ]]; then
       units+=("$box")
     fi
@@ -428,7 +428,7 @@ execute() {
   # CONFIGURE only, and only where there is still something to remove. A KEPT box
   # was never asked (its paths were not settled this run), and a box whose cache
   # root has nothing clearable in it would be a status line about no work.
-  for box in "${CONFIGURE[@]}"; do
+  for box in $CONFIGURE; do
     clear_pending "$box" && clears+=("$box")
   done
   # ONE column for the whole section: every status line the run will print is

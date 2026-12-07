@@ -73,7 +73,7 @@
 if test -n "${_tuish_cfg_loaded:-}"; then return 0; fi
 _tuish_cfg_loaded=1
 
-tuish_need ui paths
+tuish_need ui list paths
 
 CFG_NOTED=""
 cfg_note() {  # key message
@@ -308,19 +308,24 @@ cfg_split_commented() {  # NAME LINE → 0 when LINE is a commented assignment o
 
 # ── The line reader, shared by cfg_get and cfg_set ───────────────────────────
 # The whole file is slurped rather than streamed because BOTH callers need it:
-# cfg_set has always needed the array to rebuild the file, and since §2 a
+# cfg_set has always needed the lines to rebuild the file, and since §2 a
 # LOGICAL line can span several physical ones, so the reader has to be able to
 # look at the next line. One reader, one grouping rule, no parallel path — the
 # two functions cannot disagree about where an assignment ends.
-CFG_LINES=()         # the file's physical lines, in order
+# The lines are NUMBERED VARIABLES (shmenu ord.sh's idiom): physical line i
+# (0-based) is CFG_LINE_<i>, read with a direct eval. Stale higher-numbered
+# variables from a longer earlier file are harmless: every reader is bounded by
+# CFG_NLINES.
+CFG_NLINES=0         # how many physical lines CFG_LINE_0.. hold, in order
 CFG_NONL=0           # 1 when the last physical line had no newline after it
-cfg_read_lines() {   # FILE → CFG_LINES + CFG_NONL
+cfg_read_lines() {   # FILE → CFG_LINE_<i> + CFG_NLINES + CFG_NONL
   local file=$1 line rc
-  CFG_LINES=(); CFG_NONL=0
+  CFG_NLINES=0; CFG_NONL=0
   while :; do
     rc=0; IFS= read -r line || rc=$?
     if [[ $rc -ne 0 && -z $line ]]; then break; fi
-    CFG_LINES+=("$line")
+    eval "CFG_LINE_$CFG_NLINES=\$line"
+    CFG_NLINES=$((CFG_NLINES + 1))
     # A final line with no newline after it: it is a line, and it must not GROW
     # one just because we touched a different line of the file.
     [[ $rc -eq 0 ]] || { CFG_NONL=1; break; }
@@ -336,8 +341,8 @@ cfg_read_lines() {   # FILE → CFG_LINES + CFG_NONL
 CFG_LOGICAL=""
 CFG_LOGICAL_END=0
 cfg_join_at() {  # index → CFG_LOGICAL + CFG_LOGICAL_END
-  local i=$1 n=${#CFG_LINES[@]} text
-  text=${CFG_LINES[i]}
+  local i=$1 n=$CFG_NLINES text
+  eval "text=\${CFG_LINE_$i}"
   while cfg_line_open "$text"; do
     case $text in
       *\\) ;;                        # ends with `\` ⇒ the line asks to continue
@@ -345,7 +350,7 @@ cfg_join_at() {  # index → CFG_LOGICAL + CFG_LOGICAL_END
     esac
     text=${text%\\}                 # the signal is consumed either way (§2b)
     [[ $((i + 1)) -lt $n ]] || break   # EOF: the quote stays unterminated
-    text=$text${CFG_LINES[i + 1]}   # the next line RAW: no strip, no comment cut
+    eval "text=\$text\${CFG_LINE_$((i + 1))}"   # the next line RAW: no strip, no comment cut
     i=$((i + 1))
   done
   CFG_LOGICAL=$text
@@ -409,7 +414,7 @@ cfg_get() {  # NAME FILE → the value on stdout, always 0
     printf '%s' ''; return 0
   fi
   cfg_read_lines "$file"
-  n=${#CFG_LINES[@]}
+  n=$CFG_NLINES
   # The walk steps over LOGICAL lines: `i` advances past every physical line a
   # continued assignment consumed, so a continuation line can never be read as
   # an assignment of its own.
@@ -495,7 +500,7 @@ cfg_set() {  # NAME VALUE FILE → 0 written or unchanged, 1 not written
   cur=$(cfg_get "$name" "$file")
 
   cfg_read_lines "$file"
-  n=${#CFG_LINES[@]} nonl=$CFG_NONL
+  n=$CFG_NLINES nonl=$CFG_NONL
 
   # Both scans walk LOGICAL lines (see cfg_join_at): `target` is where the
   # assignment starts and `tend` the last physical line it owns, so a continued
@@ -576,7 +581,7 @@ cfg_set() {  # NAME VALUE FILE → 0 written or unchanged, 1 not written
       # `last` is the physical line this iteration emits THROUGH: for the target
       # that is the end of its continuation span, and the N lines it covered
       # collapse into the one rebuilt line.
-      if [[ $i -eq $target ]]; then text=$new; last=$tend; else text=${CFG_LINES[i]}; last=$i; fi
+      if [[ $i -eq $target ]]; then text=$new; last=$tend; else eval "text=\${CFG_LINE_$i}"; last=$i; fi
       if [[ $nonl -eq 1 && $last -eq $((n - 1)) && $target -ge 0 ]]; then
         printf '%s' "$text"
       else
@@ -740,17 +745,16 @@ cfg_shape_differs() {  # TEMPLATE FILE → 0 when the surfaces differ, else 1
 # exactly one writer already, so there is no duplication to remove. The box still
 # seeds those at its first start.
 
-# The `if_missing` section of a copied templates/ directory, as two parallel
-# arrays. The format is the restricted subset apply_templates.py defines and
+# The `if_missing` section of a copied templates/ directory, as one record list
+# whose records alternate src, dest. The format is the restricted subset apply_templates.py defines and
 # documents: two top-level keys, each a FLAT one-level map of `src: dest`, `#`
 # full-line comments and blank lines ignored, no nesting and no quoting. A
 # top-level key is one that starts in column 0 — the same test the Python reader
 # makes (`if not line[0].isspace()`).
-CFG_SEED_SRC=()
-CFG_SEED_DEST=()
-cfg_manifest() {  # templates-dir → 0 + CFG_SEED_SRC/DEST, 1 when there is none
+CFG_SEEDS=""
+cfg_manifest() {  # templates-dir → 0 + CFG_SEEDS, 1 when there is none
   local dir=$1 f line body section="" key val
-  CFG_SEED_SRC=(); CFG_SEED_DEST=()
+  CFG_SEEDS=""
   f="$dir/templates.yaml"
   [[ -f $f && -r $f ]] || return 1
   # `|| [[ -n $line ]]` — a last line with no trailing newline IS a line, the
@@ -775,11 +779,11 @@ cfg_manifest() {  # templates-dir → 0 + CFG_SEED_SRC/DEST, 1 when there is non
     key=${key#"${key%%[![:space:]]*}"}; key=${key%"${key##*[![:space:]]}"}
     val=${val#"${val%%[![:space:]]*}"}; val=${val%"${val##*[![:space:]]}"}
     if [[ -n $key && -n $val ]]; then
-      CFG_SEED_SRC+=("$key")
-      CFG_SEED_DEST+=("$val")
+      list_add CFG_SEEDS "$key"
+      list_add CFG_SEEDS "$val"
     fi
   done < "$f"
-  [[ ${#CFG_SEED_SRC[@]} -gt 0 ]]
+  [[ -n $CFG_SEEDS ]]
 }
 
 # One seeded file, written with the version stamp in front of it.
@@ -853,15 +857,16 @@ cfg_seed_file() {  # src dest → 0 written, 1 not
 # the image's own manifest, so it covers every file the box seeds rather than the
 # one the installer happens to have a table for.
 cfg_write_seeds() {  # box templates-dir → 0 all good, 1 something was not written
-  local box=$1 dir=$2 i n src dest label hostdir spelled dst old rc=0
+  local box=$1 dir=$2 rest src dest label hostdir spelled dst old rc=0
   old=$(box_retired_cfg_dir "$box")
   if ! cfg_manifest "$dir"; then
     warn "no template manifest in $dir $EMD this box's config files were not written"
     return 1
   fi
-  n=${#CFG_SEED_SRC[@]}
-  for (( i = 0; i < n; i++ )); do
-    src=${CFG_SEED_SRC[i]}; dest=${CFG_SEED_DEST[i]}
+  rest=$CFG_SEEDS
+  while [[ -n $rest ]]; do
+    src=${rest%%"$LIST_RS"*}; rest=${rest#*"$LIST_RS"}
+    dest=${rest%%"$LIST_RS"*}; rest=${rest#*"$LIST_RS"}
     if [[ ! -f "$dir/$src" ]]; then
       warn "the image's manifest names $src, which is not in its templates $EMD not written"
       rc=1; continue

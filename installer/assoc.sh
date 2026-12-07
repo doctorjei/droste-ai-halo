@@ -15,6 +15,11 @@
 #   assoc_get MAP KEY         print the value ('' when unset); rc 0 / 1
 #   assoc_has MAP KEY         rc 0 when the key holds a non-empty value
 #   assoc_keys MAP            print the map's keys, space-delimited ('' when none)
+#   assoc_unset MAP KEY       remove one key (and its registry entry)
+#   assoc_clear MAP           remove every key — REQUIRED at the top of any
+#                             function that used `local -A M=()`: these maps are
+#                             GLOBAL variables, so without it a second call sees
+#                             the previous call's values
 #
 # MAP is always a literal identifier at the call site (BOX_NAME, ACTION, …).
 # KEY is a box name, or a "box:label" spelling with `:` / `-` encoded to `_`.
@@ -37,6 +42,27 @@ assoc_set () {  # map key value
 
 assoc_keys () {  # map → prints its keys, space-delimited ('' when none)
   eval "printf '%s' \"\${_assoc_keys_$1:-}\""
+}
+
+assoc_unset () {  # map key → removes the key and its registry entry
+  case "$2" in ''|*[!a-zA-Z0-9_]*) return 1;; esac
+  eval "unset $1_$2"
+  # The registry is " k1 k2" (always a leading space); pad, cut the one word,
+  # and drop the padding again.
+  eval "_assoc_reg=\"\${_assoc_keys_$1:-} \""
+  case "$_assoc_reg" in
+    *" $2 "*) _assoc_reg="${_assoc_reg%%" $2 "*} ${_assoc_reg#*" $2 "}" ;;
+  esac
+  _assoc_reg=${_assoc_reg% }
+  eval "_assoc_keys_$1=\"\$_assoc_reg\""
+  return 0
+}
+
+assoc_clear () {  # map → removes every key
+  eval "_assoc_reg=\"\${_assoc_keys_$1:-}\""
+  for _assoc_k in $_assoc_reg; do eval "unset $1_$_assoc_k"; done
+  eval "_assoc_keys_$1="
+  return 0
 }
 
 assoc_get () {  # map key → prints value ('' when unset)

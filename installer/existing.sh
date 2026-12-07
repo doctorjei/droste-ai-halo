@@ -59,7 +59,11 @@ cfg_name() {  # box key → DROSTE_<APP>_<KEY>
 # spell, so the volume= string is taken verbatim.
 parse_existing_ini() {  # box
   local box=$1 f line vols entry src dest label
-  local -A vsrc=() spelled=()
+  # label → source path, and label → the comment's spelling of it. Keys are
+  # contract labels only (dest_to_label returns one or nothing), never ini text.
+  # Cleared on entry: assoc maps are GLOBAL, and this runs once per box.
+  assoc_clear _xi_vsrc
+  assoc_clear _xi_spelled
   f=$(fs_path "$(ini_file "$box")")
   [[ -f $f ]] || return 0
   while IFS= read -r line; do
@@ -72,7 +76,7 @@ parse_existing_ini() {  # box
         # First entry per label wins, exactly as before. `if`, not `[[ … ]] &&`:
         # a false test as the last command of a loop body is the status of the
         # whole loop, and this script runs under `set -e`.
-        if [[ -n $label && -z "${vsrc[$label]:-}" ]]; then vsrc[$label]=$src; fi
+        if [[ -n $label ]] && ! assoc_has _xi_vsrc "$label"; then assoc_set _xi_vsrc "$label" "$src"; fi
       done
     elif [[ $line =~ ^#[[:space:]]*droste-setup:[[:space:]]*spelled=\"(.*)\"$ ]]; then
       # The spelling record. Collected, not applied: the two lines may arrive in
@@ -83,7 +87,7 @@ parse_existing_ini() {  # box
         src=${entry%%:*}
         dest=${entry#*:}; dest=${dest%%:*}
         label=$(dest_to_label "$box" "$dest")
-        if [[ -n $label && -z "${spelled[$label]:-}" ]]; then spelled[$label]=$src; fi
+        if [[ -n $label ]] && ! assoc_has _xi_spelled "$label"; then assoc_set _xi_spelled "$label" "$src"; fi
       done
     elif [[ $line =~ DROSTE_OVERLAY_MODE=([a-z]+) ]]; then
       # additional_flags carries --env DROSTE_OVERLAY_MODE=<mode>.
@@ -100,10 +104,10 @@ parse_existing_ini() {  # box
   # Reconcile: the value comes from volume=, the spelling from the comment when
   # it still names that same directory. abs_path gives whichever won the same
   # lexical tidy a typed answer gets — and leaves a ~ alone.
-  for label in "${!vsrc[@]}"; do
-    src=${vsrc[$label]}
-    if [[ -n "${spelled[$label]:-}" ]] && same_dir "${spelled[$label]}" "$src"; then
-      src=${spelled[$label]}
+  for label in $(assoc_keys _xi_vsrc); do
+    src=$(assoc_get _xi_vsrc "$label")
+    if assoc_has _xi_spelled "$label" && same_dir "$(assoc_get _xi_spelled "$label")" "$src"; then
+      src=$(assoc_get _xi_spelled "$label")
     fi
     assoc_set EXD_PATH "${box}_${label}" "$(abs_path "$src")"
   done

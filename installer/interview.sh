@@ -394,21 +394,33 @@ family_example() {   # leaf... → 0, 1 or 2 lines ("" when nothing is recorded)
 # answer that is stable beats one that moves between runs. Either way the
 # outliers meet the move question, which is where they get settled.
 family_dominant() {  # leaf... → base ("" when nothing is well-shaped)
-  local leaf box p base best="" bestn=0 n
+  local leaf box p base best="" bestn=0 n i o
   local -a order=()
-  local -A count=()
+  # Counts are keyed by a base's POSITION in `order`, not by the base itself: a
+  # base is a filesystem path, and an assoc key must be an identifier. `order`
+  # already holds each distinct base once, first-seen, so a position is a name.
+  # Cleared on entry: assoc maps are GLOBAL.
+  assoc_clear _fd_count
   for box in ${SEED_SRC[@]+"${SEED_SRC[@]}"}; do
     for leaf in "$@"; do
       p=$(assoc_get EXD_PATH "${box}_${leaf}")
       [[ -n $p ]] || continue
       base=$(shape_base "$box" "$leaf" "$p")
       [[ $base == "-" ]] && continue
-      if [[ -z ${count["$base"]:-} ]]; then order+=("$base"); fi
-      count["$base"]=$(( ${count["$base"]:-0} + 1 ))
+      i=0
+      for o in ${order[@]+"${order[@]}"}; do
+        if [[ $o == "$base" ]]; then break; fi
+        i=$((i + 1))
+      done
+      if [[ $i -eq ${#order[@]} ]]; then order+=("$base"); fi
+      n=$(assoc_get _fd_count "$i")
+      assoc_set _fd_count "$i" "$(( ${n:-0} + 1 ))"
     done
   done
+  i=0
   for base in ${order[@]+"${order[@]}"}; do
-    n=${count["$base"]}
+    n=$(assoc_get _fd_count "$i")
+    i=$((i + 1))
     if [[ $n -gt $bestn ]]; then best=$base bestn=$n; fi
   done
   printf '%s' "$best"

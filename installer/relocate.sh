@@ -1056,24 +1056,29 @@ move_one() {  # box label old new mode(plain|m|r) → 0 = the box may take new
 # could be aimed at a destination round 2 walks away from.
 relocate_box() {  # box
   local box=$1 label old new i n parent ans first word askall ask_use in_scope in_chg
-  local ask_coll carried_dec dec_i leaf
+  local ask_coll carried_dec dec_i leaf mdec
   local box_ans="" box_coll="" box_use=""   # this box's batched answers
   local -a labels=() olds=() news=() moving=() coll=() dec=()
   local -a scope=() nextscope=() chg=() b2=() bpaths=() mkq=()
-  local -A COLL_AT=()   # index → 1 for the binds whose destination has files
+  # ⚠️ EVERY MAP BELOW IS AN assoc MAP, AND assoc MAPS ARE GLOBAL — they were
+  # `local -A` and so started empty on every call; assoc_clear is what keeps a
+  # second box from inheriting the first box's answers.
+  assoc_clear COLL_AT   # index → 1 for the binds whose destination has files
   # Carried ACROSS rounds, keyed by label: the move answer and the two paths it
   # is about (M_*), form 1's course of action (M_DEC), form 2's [U]se (B_NEW),
   # and which labels the user has already changed once (CHANGED — a batched
   # [c]hange must never auto-answer a path it already changed, or "apply to all"
   # becomes a loop with no way out of it).
-  local -A A_MOVE=() M_OLD=() M_NEW=() M_DEC=() B_NEW=() CHANGED=()
+  assoc_clear A_MOVE; assoc_clear M_OLD; assoc_clear M_NEW
+  assoc_clear M_DEC;  assoc_clear B_NEW; assoc_clear CHANGED
   local ask_moves=1
   # Per box, not per run: the caller reads it immediately after this returns.
   RELOC_MOVED=0
   for label in $(box_labels "$box"); do scope+=("$label"); done
 
  while [[ ${#scope[@]} -gt 0 ]]; do
-  labels=() olds=() news=() moving=() coll=() dec=() b2=() nextscope=() COLL_AT=()
+  labels=() olds=() news=() moving=() coll=() dec=() b2=() nextscope=()
+  assoc_clear COLL_AT
   # Which binds have their files somewhere other than where the box will now
   # read them from? Spelling never decides this: ~/appdata/comfyui and
   # /home/you/appdata/comfyui are one directory.
@@ -1167,9 +1172,9 @@ relocate_box() {  # box
   # over: a [c]hange in the block below can re-derive a destination this round
   # already asked about, and a move already made cannot be re-aimed.
   for (( i = 0; i < n; i = i + 1 )); do
-    A_MOVE[${labels[i]}]=${moving[i]}
-    M_OLD[${labels[i]}]=${olds[i]}
-    M_NEW[${labels[i]}]=${news[i]}
+    assoc_set A_MOVE "${labels[i]}" "${moving[i]}"
+    assoc_set M_OLD  "${labels[i]}" "${olds[i]}"
+    assoc_set M_NEW  "${labels[i]}" "${news[i]}"
   done
 
   # ── 3. FORM 1: destinations that are not empty, WITH data landing on them ──
@@ -1183,7 +1188,7 @@ relocate_box() {  # box
   # say, and [u]se and [k]eep reverse the move outright.
   for (( i = 0; i < n; i = i + 1 )); do
     [[ ${moving[i]} -eq 1 ]] || continue
-    if dir_has_content "${news[i]}"; then coll+=("$i"); COLL_AT[$i]=1; fi
+    if dir_has_content "${news[i]}"; then coll+=("$i"); assoc_set COLL_AT "$i" 1; fi
   done
   # ⭐ THE BLOCK IS DRAWN IF, AND ONLY IF, A PROMPT WILL FOLLOW IT. Everything
   # in it — the disclosure, the Options list, the warning — exists to set up a
@@ -1226,7 +1231,7 @@ relocate_box() {  # box
     first=1
     for (( i = 0; i < n; i = i + 1 )); do
       [[ ${moving[i]} -eq 1 ]] || continue
-      dec_i=${COLL_AT[$i]:+$carried_dec}
+      if assoc_has COLL_AT "$i"; then dec_i=$carried_dec; else dec_i=""; fi
       # Nothing owed: the move question was asked and this destination is empty.
       [[ $ask_moves -eq 0 || -n $dec_i ]] || continue
       # The header once, above the first line — not between every pair of them.
@@ -1307,7 +1312,7 @@ relocate_box() {  # box
       ask_yn "Apply this decision to $(emphc "$C_EMBOX" "all boxes")" Y
       [[ $ANS_YN -eq 1 ]] && COLL_ALL_BOXES=${dec[i]}
     done
-    for i in "${coll[@]}"; do M_DEC[${labels[i]}]=${dec[i]}; done
+    for i in "${coll[@]}"; do assoc_set M_DEC "${labels[i]}" "${dec[i]}"; done
   fi
 
   # ── 4. FORM 2: a path the box will now read that already holds data, with
@@ -1323,7 +1328,7 @@ relocate_box() {  # box
   for label in "${scope[@]}"; do
     new=$(assoc_get PATHS "${box}_${label}")
     [[ -n $new ]] || continue
-    if [[ ${A_MOVE[$label]:-0} -eq 1 ]]; then continue; fi
+    if [[ "$(assoc_get A_MOVE "$label")" == 1 ]]; then continue; fi
     old=$(assoc_get EXD_PATH "${box}_${label}")
     if [[ -n $old ]] && same_dir "$old" "$new"; then continue; fi
     dir_has_content "$new" || continue
@@ -1351,7 +1356,7 @@ relocate_box() {  # box
     # form 1's defect wearing form 2's clothes.
     ask_use=0
     for label in "${b2[@]}"; do
-      if [[ -n ${CHANGED[$label]:-} ]]; then ask_use=1; continue; fi
+      if assoc_has CHANGED "$label"; then ask_use=1; continue; fi
       [[ -n $box_use || -n $USE_ALL_BOXES ]] || ask_use=1
     done
     if [[ $ask_use -eq 0 && ${box_use:-$USE_ALL_BOXES} == u ]]; then
@@ -1401,7 +1406,7 @@ relocate_box() {  # box
       # A batched answer never auto-answers a path THIS USER ALREADY CHANGED:
       # a carried [c]hange would otherwise re-ask that path for ever, with no
       # prompt left that could say "stop, use it".
-      if [[ -z ${CHANGED[$label]:-} ]]; then
+      if ! assoc_has CHANGED "$label"; then
         if [[ -n $box_use ]]; then
           ans=$box_use
         elif [[ -n $USE_ALL_BOXES ]]; then
@@ -1431,10 +1436,10 @@ relocate_box() {  # box
         fi
       fi
       if [[ $ans == c ]]; then
-        CHANGED[$label]=1
+        assoc_set CHANGED "$label" 1
         nextscope+=("$label")
       else
-        B_NEW[$label]=1
+        assoc_set B_NEW "$label" 1
       fi
     done
   fi
@@ -1455,8 +1460,9 @@ relocate_box() {  # box
       fi
     done
     for label in "${nextscope[@]}"; do
-      unset "A_MOVE[$label]" "M_OLD[$label]" "M_NEW[$label]" \
-            "M_DEC[$label]" "B_NEW[$label]"
+      assoc_unset A_MOVE "$label"; assoc_unset M_OLD "$label"
+      assoc_unset M_NEW "$label";  assoc_unset M_DEC "$label"
+      assoc_unset B_NEW "$label"
     done
     # Back through the ORDINARY settle route, in bind order — the changed path
     # forced to its prompt, the ones it dragged with it taking whatever that
@@ -1489,23 +1495,24 @@ relocate_box() {  # box
   # Deferred to here so that every path is final: a destination re-derived by a
   # [c]hange in a later round would otherwise be moved onto before it was known.
   for label in $(box_labels "$box"); do
-    [[ -n ${M_OLD[$label]:-} ]] || continue
-    old=${M_OLD[$label]} new=${M_NEW[$label]}
-    if [[ ${A_MOVE[$label]:-0} -ne 1 ]]; then
+    assoc_has M_OLD "$label" || continue
+    old=$(assoc_get M_OLD "$label") new=$(assoc_get M_NEW "$label")
+    mdec=$(assoc_get M_DEC "$label"); [[ -n $mdec ]] || mdec=plain
+    if [[ "$(assoc_get A_MOVE "$label")" != 1 ]]; then
       # ⭐ A DECLINED MOVE IS NO LONGER "keep the old path" UNCONDITIONALLY
       # (Jei s42): it means the files are not carried over. An empty destination
       # then keeps the recorded path, the s41 invariant; a [U]se from form 2
       # points the box at the new path and reads what is already there — and the
       # directory left behind is NAMED, for the same reason the `u` branch names
       # it below.
-      if [[ -n ${B_NEW[$label]:-} ]]; then
+      if assoc_has B_NEW "$label"; then
         subnote "$old is left where it is $EMD nothing was moved."
       else
         revert_path "$box" "$label" "$old"
       fi
       continue
     fi
-    case "${M_DEC[$label]:-plain}" in
+    case "$mdec" in
       # Nothing moves. The box reads the directory that is already there — and
       # the directory it came from is NAMED, because a bind quietly pointed away
       # from a full data dir is the whole bug this feature exists to fix.
@@ -1513,7 +1520,7 @@ relocate_box() {  # box
       k) revert_path "$box" "$label" "$old" ;;
       # A move that LANDED is the one case where the record on disk is now
       # behind the data, so it is the one case that raises the flag.
-      *) if move_one "$box" "$label" "$old" "$new" "${M_DEC[$label]:-plain}"; then
+      *) if move_one "$box" "$label" "$old" "$new" "$mdec"; then
            RELOC_MOVED=1
          else
            revert_path "$box" "$label" "$old"

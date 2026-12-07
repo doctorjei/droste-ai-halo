@@ -2,7 +2,7 @@
 # SPDX-FileCopyrightText: 2026 Jei Blanchard <jjb@eng.ufl.edu>
 # SPDX-License-Identifier: ISC
 
-set -euo pipefail
+set -eu
 
 #@bundle
 _toolkit="${TUISH_SRC:-../shmenu/src}"

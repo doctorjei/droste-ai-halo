@@ -185,8 +185,11 @@ detect_existing() {
   for box in $BOXES; do
     [[ -f $(fs_path "$(ini_file "$box")") ]] && assoc_set EX_INI "$box" 1
     if [[ -n $RUNTIME ]]; then
+      # Captured first, then cut to one line: a failed query must still read
+      # as "", which a `ps | head` pipeline (head's status) cannot report.
       state=$("$RUNTIME" ps -a --filter "name=^$(box_ctr "$box")\$" \
-              --format '{{.State}}' 2>/dev/null | head -n1) || state=""
+              --format '{{.State}}' 2>/dev/null) || state=""
+      state=$(printf '%s\n' "$state" | head -n1)
       [[ -n $state ]] && assoc_set EX_CTR "$box" "$state"
     fi
     # ini FIRST: it is what says where the data dir (hence <box>.cfg) is.

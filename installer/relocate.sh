@@ -632,7 +632,9 @@ avail_kb() {  # dir → KB free where it lives ("" when it cannot be measured)
   d=$(nearest_existing "$(fs_path "$1")")
   # -P: POSIX output, one line per filesystem. Without it a long device name
   # wraps onto a second line and the field this reads is not there.
-  out=$(df -Pk -- "$d" 2>/dev/null | tail -n1) || return 1
+  # df runs on its own so its failure is seen; `df | tail` reports tail's status.
+  out=$(df -Pk -- "$d" 2>/dev/null) || return 1
+  out=$(printf '%s\n' "$out" | tail -n1)
   read -r fs blocks used avail _ <<<"$out" || return 1
   : "$fs $blocks $used"
   [[ $avail =~ ^[0-9]+$ ]] || return 1

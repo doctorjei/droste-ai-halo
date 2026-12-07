@@ -186,7 +186,7 @@ PY
 }
 
 pull_image() {   # box → 0 on success (draws the bar; caller draws the status)
-  local box=$1 img repo tag short log manifest colf col cur rc=0
+  local box=$1 img repo tag short log manifest colf stf col cur rc=0 st
   img="${IMAGE_PREFIX}${box}${IMAGE_SUFFIX}"
   repo=${img%:*} tag=${img##*:}
   # The bar is labelled with the image, not with the registry and owner that
@@ -256,17 +256,31 @@ pull_image() {   # box → 0 on success (draws the bar; caller draws the status)
   # to redraw is not a reason to draw something simple mode has removed.
   PULL_PLAIN=$(( 1 - REPAINT ))
   [[ $SIMPLE -eq 1 ]] && PULL_PLAIN=1
-  rm -f "$colf"
+  # Where curl leaves its exit status. A pipeline reports only its LAST stage,
+  # and the aggregator exits 0 on a stream that was cut off after some progress
+  # arrived — so a dropped connection is caught by curl's status or not at all.
+  # The stream cannot be buffered first (it IS the progress bar), so the status
+  # comes out through this file instead. Same rule as before: the aggregator's
+  # failure wins, curl's counts only when the aggregator succeeded.
+  stf="$log.rc"
+  rm -f "$colf" "$stf"
   # -N (--no-buffer): without it curl hands the JSON stream over in ~16 KB
   # blocks, so the aggregator below repaints in lurches no matter how often the
   # API reports. It is the whole "the bar only moves every few seconds" fix.
-  curl -fsS -N --unix-socket "$PULL_SOCK" -X POST \
-       "http://d/v1.40/images/create?fromImage=$repo&tag=$tag" 2>>"$log" \
+  { st=0
+    curl -fsS -N --unix-socket "$PULL_SOCK" -X POST \
+         "http://d/v1.40/images/create?fromImage=$repo&tag=$tag" 2>>"$log" \
+      || st=$?
+    printf '%s\n' "$st" > "$stf"; } \
     | python3 -c "$(_pull_progress_py)" \
         "$short..." "$(disp_width)" "$BAR_F" "$BAR_E" "$PULL_PLAIN" "$manifest" \
         "$short..." "$STATUS_W" "$colf" \
         2>>"$log" \
     || rc=$?
+  if [[ $rc -eq 0 ]]; then
+    read -r rc 2>/dev/null < "$stf" || rc=1
+  fi
+  rm -f "$stf"
   # --ascii drew its own block in place of the status line the caller would have
   # opened, and left the cursor mid-row: hand the tag the column it stopped on
   # (as a name-column offset, which is what status_head pads from) so [OK] still

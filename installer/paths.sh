@@ -192,9 +192,13 @@ box_state() {  # box → ACTIVE|STOPPED|none|UNKNOWN
     # Distinguish "asked, nothing there" from "could not ask": with no runtime, or
     # a query that errored, `none` would claim the box does not exist when the
     # truth is we have no way to tell. Only a successful query earns `none`.
+    # The query is captured on its own, NOT piped into head: a pipeline's status
+    # is its last stage's, so `ps | head` would report head's success over a
+    # failed query and earn `none` for exactly the case this guards.
     if state=$("$RUNTIME" ps -a --filter "name=^$(box_ctr "$box")\$" \
-               --format '{{.State}}' 2>/dev/null | head -n1); then
+               --format '{{.State}}' 2>/dev/null); then
       asked=1
+      state=$(printf '%s\n' "$state" | head -n1)
     else
       state=""
     fi

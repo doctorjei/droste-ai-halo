@@ -243,7 +243,8 @@ pcache_wipe_safe() {  # dir → 0 when nothing else in this install is that dir
 # be asking about the wrong directory.
 stale_clearable() {  # box → 0 when the box has stale caches this may clear
   local box=$1
-  local dir=$(assoc_get PATHS "${box}_pcache")
+  local dir
+  dir=$(assoc_get PATHS "${box}_pcache")
   stale_pcache "$box" "$dir" || return 1
   pcache_wipe_safe "$dir" && return 0
   warn "$dir holds more than $(assoc_get BOX_NAME "$box")'s caches $EMD left alone"
@@ -271,7 +272,8 @@ stale_clearable() {  # box → 0 when the box has stale caches this may clear
 # became nothing while the run finished green.
 clear_pcache() {  # box → 0 cleared, 1 declined
   local box=$1
-  local dir=$(assoc_get PATHS "${box}_pcache") p real
+  local dir p real
+  dir=$(assoc_get PATHS "${box}_pcache")
   stale_clearable "$box" || return 0
   if [[ $(box_state "$box") == ACTIVE ]]; then
     say "$(box_ctr "$box") is running, so its caches were left alone"
@@ -553,7 +555,8 @@ clear_pending() {  # box → 0 when a consented clear is still outstanding
   # ⚠️ That is not a style point — it would have made this function answer "no
   # consent outstanding" always, which is the exact defect it exists to close.
   local box=$1
-  local dir=$(assoc_get PATHS "${box}_pcache")
+  local dir
+  dir=$(assoc_get PATHS "${box}_pcache")
   [ "$(assoc_get CLEAR_WANT "$box")" = 1 ] || return 1
   stale_pcache "$box" "$dir" || return 1
   pcache_wipe_safe "$dir" || return 1

@@ -353,7 +353,8 @@ MIT_ORDER="data input output workspace"   # reading order of the sentence
 
 mitigation_line() {  # box
   local box=$1
-  local mode=$(assoc_get CFG_MODE "$box") fs cats="" i n got k
+  local mode fs cats="" i n got k
+  mode=$(assoc_get CFG_MODE "$box")
   local -a labels=()
   got=" $(assoc_get MIT_LABELS "$box") "
   # Listed in reading order, not in the order the paths happened to be asked.

@@ -1,0 +1,363 @@
+name: build-foundation10
+
+# The ROCm 10.1 FOUNDATION (B34 P0): the three base images rebuilt from base10/, BESIDE the
+# 7.13 chain in build-halo.yml, so that no existing box rebuilds.
+#   base10/Container.runtime → droste-runtime-base-halo:rocm10-<sha>, :rocm10
+#   base10/Container.build   → droste-build-base-halo:rocm10-<sha>,   :rocm10
+#   base10/Container.torch   → droste-torch-base-halo:rocm10-<sha>,   :rocm10
+#
+# 🚨 SAME IMAGE NAMES AS build-halo's BASES, DIFFERENT TAGS — AND ONLY THESE TAGS. This
+# workflow NEVER pushes :latest or a bare :<sha>: those belong to build-halo (every box's
+# BASE_IMAGE) and to release.yml (which retags :<sha>), so a push of either here would
+# silently move the 7.13 boxes onto ROCm 10. The registry build cache is likewise its own
+# ref, :rocm10-buildcache — sharing build-halo's :buildcache would overwrite it (mode=max)
+# and turn build-halo's next run into a cold cascade.
+#
+# TRIGGER. base10/** is outside build-halo's `base/**` filter, so a base10-only push fires
+# THIS workflow alone. base/resolve/** is here because the runtime image COPYs the shared
+# resolver files from it (named build context `resolve`, below) — so an edit there fires
+# BOTH workflows, which is correct: both chains bake those files. lint-shell also reads
+# base10/*.sh. The concurrency group is namespaced `foundation10-*`, so it can never cancel
+# a build-halo, lint-shell or release run.
+#
+# VERIFICATION. GitHub runners have no GPU, so every check below runs INSIDE the built
+# images and asks only what a GPU-less host can answer: the pin guard (device wheels
+# included), /opt/rocm, the loader cache, the gfx1151 payload files, the GPU-free half of
+# `rocm-sdk test`, a gfx1151 HIP compile, and a torch import. ⚠️ Hardware-only failures
+# (anything on GPU-driver init) are out of CI's reach by construction — they come back
+# from Loaf.
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - 'base10/**'
+      - 'base/resolve/**'
+      - '.github/workflows/build-foundation10.yml'
+  workflow_dispatch:
+
+env:
+  REGISTRY: ghcr.io
+  NS: ghcr.io/${{ github.repository_owner }}
+
+concurrency:
+  group: foundation10-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  runtime-base:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      packages: write
+    steps:
+      - uses: actions/checkout@v4
+      - name: Free disk space
+        run: |
+          sudo rm -rf /usr/share/dotnet /opt/ghc /usr/local/lib/android \
+            /usr/local/.ghcup /opt/hostedtoolcache/CodeQL /usr/local/share/boost || true
+          sudo docker image prune -af || true
+          df -h /
+      - name: Log in to GHCR
+        uses: docker/login-action@v3
+        with:
+          registry: ${{ env.REGISTRY }}
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+      - uses: docker/setup-buildx-action@v3
+      - name: Build & push droste-runtime-base-halo:rocm10
+        uses: docker/build-push-action@v6
+        with:
+          # context = base10/ (rocm-version.env + base10's pin guard), plus the NAMED
+          # context `resolve` = base/resolve/ for the shared resolver files, which
+          # Container.runtime COPYs `--from=resolve` so they live in ONE place in the tree.
+          # This is the ROOT of the base10 FROM tree and the one place its pin is injected.
+          context: base10
+          file: base10/Container.runtime
+          build-contexts: |
+            resolve=base/resolve
+          push: true
+          tags: |
+            ${{ env.NS }}/droste-runtime-base-halo:rocm10-${{ github.sha }}
+            ${{ env.NS }}/droste-runtime-base-halo:rocm10
+          cache-from: type=registry,ref=${{ env.NS }}/droste-runtime-base-halo:rocm10-buildcache
+          cache-to: type=registry,ref=${{ env.NS }}/droste-runtime-base-halo:rocm10-buildcache,mode=max
+
+  build-base:
+    needs: runtime-base
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      packages: write
+    steps:
+      - uses: actions/checkout@v4
+      - name: Free disk space
+        run: |
+          sudo rm -rf /usr/share/dotnet /opt/ghc /usr/local/lib/android \
+            /usr/local/.ghcup /opt/hostedtoolcache/CodeQL /usr/local/share/boost || true
+          sudo docker image prune -af || true
+          df -h /
+      - name: Log in to GHCR
+        uses: docker/login-action@v3
+        with:
+          registry: ${{ env.REGISTRY }}
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+      - uses: docker/setup-buildx-action@v3
+      - name: Build & push droste-build-base-halo:rocm10
+        uses: docker/build-push-action@v6
+        with:
+          # ci/empty context is fine: this image COPYs nothing, and it reads the pin
+          # from /etc/droste/rocm-version.env inherited from the runtime base.
+          context: scaffolding/ci/empty
+          file: base10/Container.build
+          push: true
+          tags: |
+            ${{ env.NS }}/droste-build-base-halo:rocm10-${{ github.sha }}
+            ${{ env.NS }}/droste-build-base-halo:rocm10
+          build-args: |
+            BASE_IMAGE=${{ env.NS }}/droste-runtime-base-halo:rocm10-${{ github.sha }}
+          cache-from: type=registry,ref=${{ env.NS }}/droste-build-base-halo:rocm10-buildcache
+          cache-to: type=registry,ref=${{ env.NS }}/droste-build-base-halo:rocm10-buildcache,mode=max
+
+  torch-base:
+    needs: runtime-base
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      packages: write
+    steps:
+      - uses: actions/checkout@v4
+      - name: Free disk space
+        run: |
+          sudo rm -rf /usr/share/dotnet /opt/ghc /usr/local/lib/android \
+            /usr/local/.ghcup /opt/hostedtoolcache/CodeQL /usr/local/share/boost || true
+          sudo docker image prune -af || true
+          df -h /
+      - name: Log in to GHCR
+        uses: docker/login-action@v3
+        with:
+          registry: ${{ env.REGISTRY }}
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+      - uses: docker/setup-buildx-action@v3
+      - name: Build & push droste-torch-base-halo:rocm10
+        uses: docker/build-push-action@v6
+        with:
+          # ci/empty context is fine: this image COPYs nothing, and it reads the pin
+          # from /etc/droste/rocm-version.env inherited from the runtime base.
+          context: scaffolding/ci/empty
+          file: base10/Container.torch
+          push: true
+          tags: |
+            ${{ env.NS }}/droste-torch-base-halo:rocm10-${{ github.sha }}
+            ${{ env.NS }}/droste-torch-base-halo:rocm10
+          build-args: |
+            BASE_IMAGE=${{ env.NS }}/droste-runtime-base-halo:rocm10-${{ github.sha }}
+          cache-from: type=registry,ref=${{ env.NS }}/droste-torch-base-halo:rocm10-buildcache
+          cache-to: type=registry,ref=${{ env.NS }}/droste-torch-base-halo:rocm10-buildcache,mode=max
+
+  # ── Verification, inside the built images (no GPU on runners) ─────────────
+  runtime-verify:
+    needs: runtime-base
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      packages: read
+    steps:
+      - name: Free disk space
+        run: |
+          sudo rm -rf /usr/share/dotnet /opt/ghc /usr/local/lib/android \
+            /usr/local/.ghcup /opt/hostedtoolcache/CodeQL /usr/local/share/boost || true
+          sudo docker image prune -af || true
+          df -h /
+      - name: Log in to GHCR
+        uses: docker/login-action@v3
+        with:
+          registry: ${{ env.REGISTRY }}
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+      - name: Pull the runtime base
+        run: docker pull "${NS}/droste-runtime-base-halo:rocm10-${GITHUB_SHA}"
+      - name: ROCm stack, /opt/rocm, loader, gfx1151 payload, rocm-sdk (GPU-free half)
+        run: |
+          docker run --rm "${NS}/droste-runtime-base-halo:rocm10-${GITHUB_SHA}" bash -lc '
+            set -euo pipefail
+            # Arch and pin come from the baked pin file, never from literals here.
+            . /etc/droste/rocm-version.env
+
+            echo "== pin guard: rocm, rocm-sdk-core, rocm-sdk-libraries, rocm-sdk-device-${GFX_TARGET} =="
+            /opt/resources/resolve/assert-rocm-pins.sh rocm
+
+            echo "== rocm-sdk version is the pin =="
+            v=$(rocm-sdk version)
+            echo "rocm-sdk version: ${v} (pin ${ROCM_PIN})"
+            [ "${v}" = "${ROCM_PIN}" ]
+
+            echo "== /opt/rocm resolves =="
+            r=$(readlink -f /opt/rocm)
+            echo "/opt/rocm -> ${r}"
+            # One test per line: under set -e, a failure on the LEFT of && does not exit.
+            [ -d "${r}/lib" ]
+            [ -d "${r}/bin" ]
+
+            echo "== the loader cache resolves libamdhip64, and it loads =="
+            # awk reads ALL input (no early exit): an early exit would SIGPIPE ldconfig,
+            # and under pipefail that kills this assignment for the wrong reason.
+            so=$(/sbin/ldconfig -p | awk "/libamdhip64\\.so\\./ && s == \"\" { s = \$1 } END { print s }")
+            [ -n "${so}" ] || { echo "ldconfig has no libamdhip64"; exit 1; }
+            /sbin/ldconfig -p | grep -F "${so}"
+            python3 -c "import ctypes, sys; ctypes.CDLL(sys.argv[1]); print(sys.argv[1], \"loads\")" "${so}"
+
+            # rocm-sdk targets prints the CORE build target list — all 25 targets, gfx1151
+            # among them, whether or not a device wheel is installed. It cannot fail on the
+            # failure this foundation guards against; printed and checked for the record only.
+            echo "== rocm-sdk targets (core build list; NOT evidence of gfx1151 kernels) =="
+            t=$(rocm-sdk targets)
+            echo "${t}"
+            case ";${t};" in *";${GFX_TARGET};"*) ;; *) echo "${GFX_TARGET} not in core targets"; exit 1 ;; esac
+
+            # THIS is the discriminating check: the per-ISA payload files on disk.
+            echo "== gfx1151 payload present (rocm-sdk-device-${GFX_TARGET}) =="
+            libdir=$(python3 -c "import _rocm_sdk_libraries as m, os; print(os.path.dirname(m.__file__))")
+            ls -l "${libdir}/.kpack/"*"_${GFX_TARGET}.kpack"
+            n=$(find "${libdir}" -type f -name "*${GFX_TARGET}*" | wc -l)
+            echo "${n} ${GFX_TARGET}-named files under ${libdir}"
+            [ "${n}" -gt 0 ]
+
+            # The GPU-free half of `rocm-sdk test`: every test module it would run except the
+            # console-script test, which execs rocminfo/amd-smi (they need /dev/kfd). The
+            # target family is pinned because offload-arch finds no GPU here and rocm_sdk
+            # would otherwise fall back to its default family (gfx1010).
+            echo "== rocm-sdk test, GPU-free subset =="
+            export ROCM_SDK_TARGET_FAMILY="${GFX_TARGET}"
+            python3 -m unittest -v \
+              rocm_sdk.tests.base_test \
+              rocm_sdk.tests.libraries_test \
+              rocm_sdk.tests.core_test.ROCmCoreTest.testInstallationLayout \
+              rocm_sdk.tests.core_test.ROCmCoreTest.testSharedLibrariesLoad \
+              rocm_sdk.tests.core_test.ROCmCoreTest.testPreloadLibraries
+            echo "=== ROCm ${ROCM_PIN} runtime base: OK ==="
+          '
+      # REPORT ONLY. The full `rocm-sdk test` includes core_test.testConsoleScripts, which
+      # runs rocminfo / amd-smi / rocm_agent_enumerator and is expected to need a GPU. Run in
+      # full so the log MEASURES which cases fail on a GPU-less runner, instead of that being
+      # assumed; promote cases into the gate above once the log shows they pass here.
+      - name: rocm-sdk test, full (report only — expected to need a GPU in places)
+        continue-on-error: true
+        run: |
+          docker run --rm "${NS}/droste-runtime-base-halo:rocm10-${GITHUB_SHA}" bash -lc '
+            . /etc/droste/rocm-version.env
+            ROCM_SDK_TARGET_FAMILY="${GFX_TARGET}" rocm-sdk test
+          '
+
+  hip-probe:
+    needs: build-base
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      packages: read
+    steps:
+      - name: Free disk space
+        run: |
+          sudo rm -rf /usr/share/dotnet /opt/ghc /usr/local/lib/android \
+            /usr/local/.ghcup /opt/hostedtoolcache/CodeQL /usr/local/share/boost || true
+          sudo docker image prune -af || true
+          df -h /
+      - name: Log in to GHCR
+        uses: docker/login-action@v3
+        with:
+          registry: ${{ env.REGISTRY }}
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+      - name: HIP device compile probe (the go/no-go)
+        run: |
+          docker run --rm "${NS}/droste-build-base-halo:rocm10-${GITHUB_SHA}" bash -lc '
+            set -euo pipefail
+            # The arch comes from the pin file the build base bakes in, never from a
+            # literal here: GFX_TARGET in /etc/droste/rocm-version.env is the one place
+            # the target is declared, and a probe that hardcoded it could pass for an
+            # arch the images were not built for.
+            . /etc/droste/rocm-version.env
+            echo "== pin guard: ROCm stack + device wheel + rocm-sdk-devel =="
+            /opt/resources/resolve/assert-rocm-pins.sh rocm devel
+            # One command per line throughout: under set -e, a failure on the LEFT of &&
+            # does not exit, so `a && b` would let a missing `a` through.
+            echo "== which hipcc / amdclang++ =="
+            command -v hipcc
+            command -v amdclang++
+            echo "== rocm-sdk path =="
+            rocm-sdk path --root
+            rocm-sdk path --cmake
+            echo "== /opt/rocm and the build env resolve =="
+            echo "/opt/rocm -> $(readlink -f /opt/rocm)"
+            [ -x "${HIP_CLANG_PATH}/clang" ]
+            echo "HIP_CLANG_PATH ok: ${HIP_CLANG_PATH}"
+            [ -d "${HIP_DEVICE_LIB_PATH}" ]
+            echo "HIP_DEVICE_LIB_PATH ok: ${HIP_DEVICE_LIB_PATH}"
+            echo "== rocm-sdk init mirrored the gfx1151 device payload into the devel tree =="
+            n=$(find "$(rocm-sdk path --root)/" -type f -name "*_${GFX_TARGET}.kpack" | wc -l)
+            echo "${n} ${GFX_TARGET} kpack file(s) in the devel tree"
+            [ "${n}" -gt 0 ]
+
+            echo "== hipcc device compile for ${GFX_TARGET} =="
+            cat > /tmp/k.hip <<EOF
+          #include <hip/hip_runtime.h>
+          __global__ void add1(float* a){ a[threadIdx.x] += 1.0f; }
+          int main(){ return 0; }
+          EOF
+            hipcc --offload-arch="${GFX_TARGET}" /tmp/k.hip -o /tmp/k
+            echo "HIPCC ${GFX_TARGET} device compile: OK"
+
+            echo "== cmake find_package(hip) =="
+            mkdir -p /tmp/cm && cd /tmp/cm
+            cat > CMakeLists.txt <<EOF
+          cmake_minimum_required(VERSION 3.21)
+          project(probe LANGUAGES CXX)
+          find_package(hip REQUIRED)
+          message(STATUS "hip FOUND version=\${hip_VERSION}")
+          EOF
+            cmake -B build -DCMAKE_PREFIX_PATH="/opt/rocm" . >/dev/null
+            echo "find_package(hip): OK"
+            echo "=== ROCm ${ROCM_PIN} build base: pip rocm-sdk-devel compiles HIP for ${GFX_TARGET} ==="
+          '
+
+  torch-verify:
+    needs: torch-base
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      packages: read
+    steps:
+      - name: Free disk space
+        run: |
+          sudo rm -rf /usr/share/dotnet /opt/ghc /usr/local/lib/android \
+            /usr/local/.ghcup /opt/hostedtoolcache/CodeQL /usr/local/share/boost || true
+          sudo docker image prune -af || true
+          df -h /
+      - name: Log in to GHCR
+        uses: docker/login-action@v3
+        with:
+          registry: ${{ env.REGISTRY }}
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+      - name: torch pin + device wheels + import (no GPU)
+        run: |
+          docker run --rm "${NS}/droste-torch-base-halo:rocm10-${GITHUB_SHA}" bash -lc '
+            set -euo pipefail
+            . /etc/droste/rocm-version.env
+            echo "== pin guard: ROCm stack + torch + amd-torch-device-${GFX_TARGET} + -${GFX_FAMILY} =="
+            /opt/resources/resolve/assert-rocm-pins.sh torch
+
+            # torch needs the HOST libgomp.so.1 (it bundles none — measured on the 10.1 wheel);
+            # in this image it arrives via the triton gcc line (gcc -> libgcc-14-dev -> libgomp1).
+            echo "== torch imports and is a HIP build =="
+            python3 -c "import sys, torch; print(torch.__version__, \"hip\", torch.version.hip, \"gpu-visible\", torch.cuda.is_available()); sys.exit(0 if torch.version.hip else 1)"
+
+            # Located WITHOUT importing torch, so this check stands on its own.
+            echo "== torch device payload present =="
+            tdir=$(python3 -c "import importlib.util; print(importlib.util.find_spec(\"torch\").submodule_search_locations[0])")
+            ls -l "${tdir}/.kpack/torch_${GFX_TARGET}.kpack"
+            ls -d "${tdir}/lib/aotriton.images/amd-${GFX_FAMILY}"
+            echo "=== ROCm ${ROCM_PIN} torch base: OK ==="
+          '

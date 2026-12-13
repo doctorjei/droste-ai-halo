@@ -36,6 +36,8 @@ on:
       - 'vendor/**'
       - 'scripts/*.sh'
       - 'base/resolve/*.sh'
+      # The ROCm 10 foundation's pin guard (built by build-foundation10.yml).
+      - 'base10/*.sh'
       - 'targets/**/*.sh'
       # Extensionless on purpose (the name is referenced by the build and by
       # every doc naming a box's spec), so `targets/**/*.sh` cannot reach them
@@ -51,6 +53,8 @@ on:
       - 'vendor/**'
       - 'scripts/*.sh'
       - 'base/resolve/*.sh'
+      # The ROCm 10 foundation's pin guard (built by build-foundation10.yml).
+      - 'base10/*.sh'
       - 'targets/**/*.sh'
       # Extensionless on purpose (the name is referenced by the build and by
       # every doc naming a box's spec), so `targets/**/*.sh` cannot reach them
@@ -149,6 +153,7 @@ jobs:
           installer=(droste-setup.sh)
           helpers=(scripts/*.sh)
           resolver=(base/resolve/*.sh)
+          foundation=(base10/*.sh)
           boxes=(targets/**/*.sh)
           # The five build-specs: thousands of lines of shell (every box's
           # PRE_LAUNCH, flag tables and serve::err guards) that no glob here
@@ -165,7 +170,7 @@ jobs:
           # still reports "checked 16 files" and passes, green, having quietly
           # stopped reading a directory. Each group answers for itself, and the
           # error names WHICH glob rotted so the log does the diagnosis.
-          for g in helpers resolver boxes specs; do
+          for g in helpers resolver foundation boxes specs; do
             declare -n grp="$g"
             (( ${#grp[@]} )) || {
               echo "::error::lint-shell: glob group '$g' matched no files; the globs are stale."
@@ -179,7 +184,7 @@ jobs:
             echo "::error::lint-shell: ${installer[0]} is missing — the bundle step above should have created it. If the builder moved or was renamed, fix that; this workflow's original reason for existing is linting this artifact."
             exit 1
           }
-          files=("${installer[@]}" "${helpers[@]}" "${resolver[@]}" "${boxes[@]}" "${specs[@]}")
+          files=("${installer[@]}" "${helpers[@]}" "${resolver[@]}" "${foundation[@]}" "${boxes[@]}" "${specs[@]}")
           rc=0
           for f in "${files[@]}"; do
             if bash -n "$f"; then
@@ -209,13 +214,14 @@ jobs:
           installer=(droste-setup.sh)
           helpers=(scripts/*.sh)
           resolver=(base/resolve/*.sh)
+          foundation=(base10/*.sh)
           boxes=(targets/**/*.sh)
           # The five build-specs: thousands of lines of shell (every box's
           # PRE_LAUNCH, flag tables and serve::err guards) that no glob here
           # could reach, because they carry no extension. A syntax error in one
           # bakes into a layer happily and the box then serves nothing.
           specs=(targets/*/build-spec)
-          for g in helpers resolver boxes specs; do
+          for g in helpers resolver foundation boxes specs; do
             declare -n grp="$g"
             (( ${#grp[@]} )) || {
               echo "::error::lint-shell: glob group '$g' matched no files; the globs are stale."
@@ -226,7 +232,7 @@ jobs:
             echo "::error::lint-shell: ${installer[0]} is missing — the bundle step above should have created it. If the builder moved or was renamed, fix that; this workflow's original reason for existing is linting this artifact."
             exit 1
           }
-          files=("${installer[@]}" "${helpers[@]}" "${resolver[@]}" "${boxes[@]}" "${specs[@]}")
+          files=("${installer[@]}" "${helpers[@]}" "${resolver[@]}" "${foundation[@]}" "${boxes[@]}" "${specs[@]}")
           # ShellCheck reads each file's shebang, so the one `#!/bin/sh` script
           # in the set (targets/ds4/scripts/download_model.sh) is analyzed
           # against POSIX sh rather than bash. That is the behavior we want and
@@ -357,7 +363,7 @@ jobs:
         run: |
           set -euo pipefail
           shopt -s nullglob
-          files=(scripts/*.sh base/resolve/*.sh)
+          files=(scripts/*.sh base/resolve/*.sh base10/*.sh)
           # This step cannot "fail" — but it can silently report an empty table,
           # which is the same lie a passing gate over an empty set tells. It runs
           # `if: always()`, so turning this into an exit would also mask whichever

@@ -1,0 +1,72 @@
+# droste-torch-base-halo (ROCm 10 foundation, tag :rocm10): shared TheRock gfx1151 torch wheel
+# for the Python targets (comfyui/vllm/finetuning FROM this; llama/ds4 stay torch-free on runtime-base)
+#
+# base10/ = base/Container.torch moved to ROCm 10.1 (B34 P0), built BESIDE base/ by
+# .github/workflows/build-foundation10.yml, FROM the base10 runtime base. CHANGED vs base/:
+#   - the pin it reads is base10's (inherited through FROM at /etc/droste/rocm-version.env);
+#   - torch is installed WITH its device extra, torch[device-${GFX_TARGET}];
+#   - `--pre` is dropped (every version on the line is a final release);
+#   - the guard it calls is base10's, which also asserts the two torch device wheels.
+# Still torch ONLY, as base/: torchvision/torchaudio stay the ports' installs (finetuning
+# deliberately has neither). A port converting onto this base must install torchvision as
+# torchvision[device-${GFX_TARGET}] — the guard fails its `torchvision` row otherwise.
+# Everything else is base/Container.torch verbatim (7.13-only measurement notes trimmed).
+
+# Overrideable Arguments - General Build (override with '--build-arg <ARG_NAME>=<VALUE>'
+ARG SERIES_NAME=droste
+ARG ARCH_NAME=halo
+ARG TARGET_NAME=torch-base
+ARG DESCRIPTION="Shared TheRock gfx1151 ROCm 10 torch wheel"
+ARG BASE_IMAGE=localhost/${SERIES_NAME}-runtime-base-${ARCH_NAME}
+
+FROM ${BASE_IMAGE}
+ARG SERIES_NAME TARGET_NAME ARCH_NAME DESCRIPTION
+LABEL description="${SERIES_NAME}-${TARGET_NAME}-${ARCH_NAME}: ${DESCRIPTION}"
+
+# `gcc` + `python3.13-dev` are a C toolchain in a RUNTIME image on purpose, and they live
+# HERE rather than in a port because the trap is THIS layer's: triton rides the torch stack,
+# so every image built FROM this one inherits both the trigger and the cure. Triton's AMD
+# backend (triton/backends/amd/driver.py, HIPUtils) runtime-compiles a small C helper module,
+# `hip_utils`, via `compile_module_from_src` on the FIRST GPU-driver init — i.e. at SERVE/run
+# time on a GPU host, never at import — so it needs a C compiler (triton probes `gcc` then
+# `clang`; neither present -> `RuntimeError: Failed to find C compiler`) and `Python.h` (with
+# gcc alone the next failure is `fatal error: Python.h: No such file or directory`).
+# Both triton-carrying children hit that IDENTICAL two-step bill on hardware 2026-08-15:
+# vllm (cure verified through `vllm serve` coming up) and finetuning (cure verified through a
+# full triton JIT kernel launch, which printed True). In each case those two packages are the
+# WHOLE bill — no HIP headers beyond what these images already carry, nothing else missing.
+# The third child, comfyui, was never bitten only because it installs its own FULL toolchain
+# (gcc/g++/make/binutils) at runtime for the same Triton JIT; llama/ds4 are torch-free, do not
+# build FROM here, and carry no triton at all. CI cannot see this class: every import gate we
+# own runs compiler-less AND GPU-less and passes green while serve dies — build != import !=
+# serve, and anything that fires on GPU-driver init is hardware-only by construction.
+# `python3.13-dev`, not the `python3-dev` metapackage: the baked venv is Debian 13's system
+# python3.13 (sysconfig sends triton at /usr/include/python3.13), and the exact package is the
+# convention the build stages already use (scaffolding/Container.vllm-build); the metapackage
+# would silently follow a future Debian python3 default away from the venv's interpreter.
+# NB gcc, NOT g++ — and this base deliberately ships NO `c++` at all. aiter (installed only by
+# the vllm port) probes `shutil.which("c++")` and must keep finding nothing, so vllm's prebuilt
+# module_aiter_enum.so stays load-bearing; a g++ here would silently re-arm that lazy JIT path
+# in a child image. The C++/hipcc toolchain belongs to the build images.
+# ⚠️ base10 (measured s97): torch 2.14.0+rocm10.1.0 bundles NO libgomp and `import torch`
+# dies on `libgomp.so.1` without the host's. gcc's dependency chain happens to pull it in
+# (gcc -> … -> libgcc-14-dev -> libgomp1, Debian trixie), but torch's need is its own, so
+# libgomp1 is named explicitly: removing gcc must not silently break the torch import.
+# CI's torch-verify job imports torch.
+RUN apt-get -qq update && apt-get -qq install -y --no-install-recommends \
+      gcc python3.13-dev libgomp1 && rm -rf /var/lib/apt/lists/* && apt-get clean
+
+# ROCM / Torch pin: read from the file the runtime base baked in, so this layer is
+# pinned by its own base and can never drift from it.
+# ✅ MEASURED (uv 0.13.15, `uv pip compile` against the index with the runtime line and the
+# constraints file): torch[device-gfx1151] resolves torch 2.14.0+rocm10.1.0,
+# amd-torch-device-gfx1151 + amd-torch-device-gfx115x (same version), triton
+# 3.8.0+git669b31ac.rocm10.1.0 (torch pins it exactly), rocm-bootstrap 0.3.0, the ROCm
+# stack unchanged at 10.1.0, and torch's pure-Python deps from the same index — all finals,
+# so no `--pre` (the `+rocm…` suffix is a LOCAL VERSION IDENTIFIER, not a prerelease).
+# 🚨 The extra is load-bearing: `torch==…` alone resolves NO amd-torch-device-* wheel and
+# still imports — no gfx1151 kernels, and without the gfx115x family wheel no fused
+# attention (aotriton images). The assertion on the next line fails that build.
+RUN . /etc/droste/rocm-version.env \
+    && uv pip install --index-url ${ROCM_INDEX_URL} "torch[device-${GFX_TARGET}]==${TORCH_VERSION}" \
+    && /opt/resources/resolve/assert-rocm-pins.sh torch

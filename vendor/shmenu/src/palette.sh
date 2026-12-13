@@ -116,11 +116,15 @@ _palette_effective ()
 # palette_roles — print "role<TAB>spec" for every known role, registry order.
 palette_roles ()
 {
+	# Role names are identifiers today, but the split must not glob against
+	# the caller's working directory now that compat.sh restores host globbing.
+	_tuish_guard_enter
 	for _palette_r in $_palette_names
 	do
 		_palette_effective "$_palette_r"
 		printf '%s\t%s\n' "$_palette_r" "$_palette_spec"
 	done
+	_tuish_guard_leave
 	return 0
 }
 

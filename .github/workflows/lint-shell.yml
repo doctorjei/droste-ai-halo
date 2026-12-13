@@ -31,6 +31,9 @@ on:
     paths:
       - 'droste-setup.sh'
       - 'installer/**'
+      # The vendored shmenu is bundled INTO droste-setup.sh, so a re-vendor that
+      # touches nothing else must still run the installer job.
+      - 'vendor/**'
       - 'scripts/*.sh'
       - 'base/resolve/*.sh'
       - 'targets/**/*.sh'
@@ -43,6 +46,9 @@ on:
     paths:
       - 'droste-setup.sh'
       - 'installer/**'
+      # The vendored shmenu is bundled INTO droste-setup.sh, so a re-vendor that
+      # touches nothing else must still run the installer job.
+      - 'vendor/**'
       - 'scripts/*.sh'
       - 'base/resolve/*.sh'
       - 'targets/**/*.sh'
@@ -257,7 +263,12 @@ jobs:
         run: |
           set -euo pipefail
           # Fingerprint of the accepted pre-existing findings. Bump deliberately.
-          EXPECTED='SC2034=1,SC2324=1'
+          # Since the installer bundles the vendored shmenu, its findings count here
+          # too; every one below was read and is a false positive: SC1090 (the
+          # loader's dynamic source), SC2154 (variables reached through eval by
+          # name), SC2034 (droste's palette variables, read by shmenu via eval) and
+          # SC2209 (shmenu assigns the word `set`). A shmenu release can move this.
+          EXPECTED='SC1090=1,SC2034=35,SC2154=5,SC2209=4'
 
           out="$(shellcheck -f gcc -S warning droste-setup.sh || true)"
           printf '%s\n' "$out"

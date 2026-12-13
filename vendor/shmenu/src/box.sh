@@ -61,6 +61,7 @@ tuish_box_style ()
 # literal quote glyphs as shell quoting.
 _tuish_box_glyphs ()
 {
+	_tuish_guard_enter
 	case "${_tuish_box_backend}-${_tuish_box_style}" in
 		ascii-light)     _tuish_box_row=$_tuish_box_a_light;;
 		ascii-heavy)     _tuish_box_row=$_tuish_box_a_heavy;;
@@ -76,6 +77,7 @@ _tuish_box_glyphs ()
 	_tuish_box_h=$1; _tuish_box_v=$2
 	_tuish_box_tl=$3; _tuish_box_tr=$4; _tuish_box_bl=$5; _tuish_box_br=$6
 	_tuish_box_tee_r=$7; _tuish_box_tee_l=$8
+	_tuish_guard_leave
 }
 
 # ─── Border lines ────────────────────────────────────────────────

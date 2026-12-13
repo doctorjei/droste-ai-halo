@@ -19,7 +19,7 @@ tuish_need ord
 #   tuish_str_pad                - fit to exactly N display columns
 #   tuish_str_repeat             - O(log n) string repetition
 #   _tuish_repeat()              - O(log n) repetition primitive (result in
-#                                  _tuish_rep), shared with box.sh and progress.sh
+#                                  _tuish_rep), shared with the other builders
 #   _tuish_char_width()          - codepoint → display width
 #   _tuish_byte_val/utf8_len/char_byte_off - UTF-8 internals
 #
@@ -102,6 +102,7 @@ _tuish_memo_put ()
 
 tuish_str_len ()
 {
+	_tuish_guard_enter
 	eval "local _tuish_sl_str=\"\${$1}\""
 	# Fast path: printable ASCII → byte count = char count
 	case "$_tuish_sl_str" in *[![:print:]]*)
@@ -120,6 +121,7 @@ tuish_str_len ()
 				_tuish_sl_n=$((_tuish_sl_n + 1))
 			done
 			TUISH_SLEN=$_tuish_sl_n
+			_tuish_guard_leave
 			return
 		fi
 		local _tuish_sl_i=0 _tuish_sl_n=0
@@ -130,13 +132,16 @@ tuish_str_len ()
 			_tuish_sl_n=$((_tuish_sl_n + 1))
 		done
 		TUISH_SLEN=$_tuish_sl_n
+		_tuish_guard_leave
 		return;;
 	esac
 	TUISH_SLEN=${#_tuish_sl_str}
+	_tuish_guard_leave
 }
 
 tuish_str_left ()
 {
+	_tuish_guard_enter
 	# Fast path: if first $2 bytes are printable ASCII, byte off = char off
 	if test "${_tuish_substr:-0}" -eq 1
 	then
@@ -146,6 +151,7 @@ tuish_str_left ()
 			eval "_tuish_sl_v=\"\${$1:0:$_tuish_boff}\"";;
 		esac
 		TUISH_SLEFT=$_tuish_sl_v
+		_tuish_guard_leave
 		return
 	fi
 	# POSIX sibling: peel bytes; a non-printable prefix means $2 counts chars.
@@ -167,10 +173,12 @@ tuish_str_left ()
 		done;;
 	esac
 	TUISH_SLEFT=$_tuish_sl_v
+	_tuish_guard_leave
 }
 
 tuish_str_right ()
 {
+	_tuish_guard_enter
 	# Fast path: if first $2 bytes are printable ASCII, byte off = char off
 	if test "${_tuish_substr:-0}" -eq 1
 	then
@@ -178,9 +186,11 @@ tuish_str_right ()
 		case "$_tuish_sr_pre" in *[![:print:]]*)
 			_tuish_char_byte_off "$1" "$2"
 			eval "TUISH_SRIGHT=\"\${$1:$_tuish_boff}\""
+			_tuish_guard_leave
 			return;;
 		esac
 		eval "TUISH_SRIGHT=\"\${$1:$2}\""
+		_tuish_guard_leave
 		return
 	fi
 	# POSIX sibling.
@@ -201,22 +211,26 @@ tuish_str_right ()
 		done;;
 	esac
 	TUISH_SRIGHT=$_tuish_sr_rest
+	_tuish_guard_leave
 }
 
 tuish_str_char ()
 {
+	_tuish_guard_enter
 	# Fast path: if first $2+1 bytes are printable ASCII, byte off = char off
 	if test "${_tuish_substr:-0}" -eq 1
 	then
 		eval "local _tuish_sc_pre=\"\${$1:0:$(($2 + 1))}\""
 		case "$_tuish_sc_pre" in *[![:print:]]*)
 			_tuish_char_byte_off "$1" "$2"
-			_tuish_byte_val "$1" $_tuish_boff || { TUISH_SCHAR=''; return; }
+			_tuish_byte_val "$1" $_tuish_boff || { TUISH_SCHAR=''; _tuish_guard_leave; return; }
 			_tuish_utf8_len $_tuish_bval
 			eval "TUISH_SCHAR=\"\${$1:$_tuish_boff:$_tuish_cbytes}\""
+			_tuish_guard_leave
 			return;;
 		esac
 		eval "TUISH_SCHAR=\"\${$1:$2:1}\""
+		_tuish_guard_leave
 		return
 	fi
 	# POSIX sibling.
@@ -237,7 +251,7 @@ tuish_str_char ()
 			_tuish_sc_j=$((_tuish_sc_j + 1))
 		done
 		if test -z "$_tuish_sc_rest"
-		then TUISH_SCHAR=''; return; fi
+		then TUISH_SCHAR=''; _tuish_guard_leave; return; fi
 		_tuish_ord "${_tuish_sc_rest%"${_tuish_sc_rest#?}"}"
 		_tuish_utf8_len $_tuish_code
 		local _tuish_sc_out='' _tuish_sc_k=0
@@ -248,16 +262,18 @@ tuish_str_char ()
 			_tuish_sc_k=$((_tuish_sc_k + 1))
 		done
 		TUISH_SCHAR=$_tuish_sc_out
+		_tuish_guard_leave
 		return;;
 	esac
 	if test $_tuish_sc_j -lt $_tuish_sc_need
-	then TUISH_SCHAR=''; return; fi
+	then TUISH_SCHAR=''; _tuish_guard_leave; return; fi
 	TUISH_SCHAR=${_tuish_sc_pre#"${_tuish_sc_pre%?}"}
+	_tuish_guard_leave
 }
 
 # Repeat string $1 exactly $2 times into _tuish_rep. O(log n) via doubling.
-# Shared primitive: box.sh and progress.sh also build repeated strings; keeping
-# it here means those modules depend on this string base rather than each
+# Shared primitive: the box and progress builders repeat strings; keeping it
+# here means those modules depend on this string base rather than each
 # carrying a copy.
 _tuish_repeat ()
 {
@@ -294,6 +310,7 @@ tuish_str_repeat ()
 # result is WIDTH columns either way.
 tuish_str_pad ()
 {
+	_tuish_guard_enter
 	tuish_str_window "$1" 0 "$2"
 	TUISH_SPADDED=$TUISH_SWINDOW
 	if test $TUISH_SWINDOW_W -lt $2
@@ -301,6 +318,7 @@ tuish_str_pad ()
 		_tuish_repeat ' ' $(( $2 - TUISH_SWINDOW_W ))
 		TUISH_SPADDED="${TUISH_SPADDED}${_tuish_rep}"
 	fi
+	_tuish_guard_leave
 }
 
 # ─── Text width (display columns) ────────────────────────────────
@@ -344,18 +362,20 @@ _tuish_str_width_slow ()
 
 tuish_str_width ()
 {
+	_tuish_guard_enter
 	eval "local _tuish_sw_str=\"\${$1}\""
 	local _tuish_sw_len=${#_tuish_sw_str}
 	# Fast path: under LC_ALL=C, [:print:] is exactly 0x20-0x7E.
 	# All printable ASCII chars have width 1, so width = byte count.
-	case "$_tuish_sw_str" in *[![:print:]]*) ;; *) TUISH_SWIDTH=$_tuish_sw_len; return;; esac
+	case "$_tuish_sw_str" in *[![:print:]]*) ;; *) TUISH_SWIDTH=$_tuish_sw_len; _tuish_guard_leave; return;; esac
 	if _tuish_memo_get "w $_tuish_sw_str"
-	then TUISH_SWIDTH=$_tuish_memo_val; return; fi
+	then TUISH_SWIDTH=$_tuish_memo_val; _tuish_guard_leave; return; fi
 	if test "${_tuish_substr:-0}" -eq 0
 	then
 		_tuish_str_width_slow "$_tuish_sw_str"
 		TUISH_SWIDTH=$_tuish_slow_w
 		_tuish_memo_put "w $_tuish_sw_str" "$TUISH_SWIDTH"
+		_tuish_guard_leave
 		return
 	fi
 	# Slow path: decode UTF-8 inline over the local value. Working on the
@@ -407,6 +427,7 @@ tuish_str_width ()
 	done
 	TUISH_SWIDTH=$_tuish_sw_w
 	_tuish_memo_put "w $_tuish_sw_str" "$_tuish_sw_w"
+	_tuish_guard_leave
 }
 
 # POSIX sibling of tuish_str_window's UTF-8 decode: used when ${var:off:len} is
@@ -501,6 +522,7 @@ _tuish_str_window_slow ()
 # combining marks follow their visible base. Returns content only (no padding).
 tuish_str_window ()
 {
+	_tuish_guard_enter
 	eval "local _tuish_wn_str=\"\${$1}\""
 	local _tuish_wn_off=$2 _tuish_wn_w=$3
 	local _tuish_wn_end=$((_tuish_wn_off + _tuish_wn_w))
@@ -527,6 +549,7 @@ tuish_str_window ()
 		fi
 		# Every char is one column here, so the byte count IS the width.
 		TUISH_SWINDOW_W=${#TUISH_SWINDOW}
+		_tuish_guard_leave
 		return 0;;
 	esac
 	# Both the offset and the width change the answer, so both are in the key. The
@@ -536,6 +559,7 @@ tuish_str_window ()
 	then
 		TUISH_SWINDOW_W=${_tuish_memo_val%% *}
 		TUISH_SWINDOW=${_tuish_memo_val#* }
+		_tuish_guard_leave
 		return 0
 	fi
 	if test "${_tuish_substr:-0}" -eq 0
@@ -544,6 +568,7 @@ tuish_str_window ()
 		TUISH_SWINDOW=$_tuish_slow_win
 		TUISH_SWINDOW_W=$_tuish_slow_win_w
 		_tuish_memo_put "n$2,$3 $_tuish_wn_str" "$TUISH_SWINDOW_W $TUISH_SWINDOW"
+		_tuish_guard_leave
 		return 0
 	fi
 	# Slow path: decode UTF-8 (mirrors tuish_str_width), tracking the running
@@ -609,6 +634,7 @@ tuish_str_window ()
 	TUISH_SWINDOW=$_tuish_wn_out
 	TUISH_SWINDOW_W=$_tuish_wn_ow
 	_tuish_memo_put "n$2,$3 $_tuish_wn_str" "$_tuish_wn_ow $_tuish_wn_out"
+	_tuish_guard_leave
 }
 
 # ─── Codepoint width classification ──────────────────────────────
@@ -872,6 +898,7 @@ _tuish_char_width ()
 # Result in _tuish_bval. Returns 1 (false) at end of string.
 _tuish_byte_val ()
 {
+	_tuish_guard_enter
 	if test "${_tuish_substr:-0}" -eq 1
 	then
 		eval "local _tuish_bv_ch=\"\${$1:$2:1}\""
@@ -881,10 +908,11 @@ _tuish_byte_val ()
 		do _tuish_bv_ch=${_tuish_bv_ch#?}; _tuish_bv_i=$((_tuish_bv_i + 1)); done
 		_tuish_bv_ch=${_tuish_bv_ch%"${_tuish_bv_ch#?}"}
 	fi
-	if test -z "$_tuish_bv_ch"; then _tuish_bval=0; return 1; fi
+	if test -z "$_tuish_bv_ch"; then _tuish_bval=0; _tuish_guard_leave; return 1; fi
 	_tuish_ord "$_tuish_bv_ch"
 	_tuish_bval=$_tuish_code
 	if test $_tuish_bval -lt 0; then _tuish_bval=$((_tuish_bval + 256)); fi
+	_tuish_guard_leave
 }
 
 # Advance past one UTF-8 lead byte, setting _tuish_cbytes.
@@ -901,12 +929,13 @@ _tuish_utf8_len ()
 # Result in _tuish_boff.
 _tuish_char_byte_off ()
 {
+	_tuish_guard_enter
 	# The one decode behind tuish_str_left/right/char's slow paths, so memoing
 	# here covers all three. The count is part of the key: the same string
 	# answers differently for a different character offset.
 	eval "local _bo_s=\"\${$1}\""
 	if _tuish_memo_get "o$2 $_bo_s"
-	then _tuish_boff=$_tuish_memo_val; return; fi
+	then _tuish_boff=$_tuish_memo_val; _tuish_guard_leave; return; fi
 	if test "${_tuish_substr:-0}" -eq 0
 	then
 		# POSIX sibling: count characters by walking, not indexing.
@@ -923,6 +952,7 @@ _tuish_char_byte_off ()
 		done
 		_tuish_boff=$_bo_i
 		_tuish_memo_put "o$2 $_bo_s" "$_bo_i"
+		_tuish_guard_leave
 		return
 	fi
 	local _bo_i=0 _bo_ci=0
@@ -935,4 +965,5 @@ _tuish_char_byte_off ()
 	done
 	_tuish_boff=$_bo_i
 	_tuish_memo_put "o$2 $_bo_s" "$_bo_i"
+	_tuish_guard_leave
 }

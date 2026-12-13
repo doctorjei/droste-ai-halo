@@ -102,6 +102,7 @@ _tuish_form_simple ()
 # one; ASCII uses the rounded row ("." / "'" corners). Sections ask for light.
 _tuish_form_glyph_row ()
 {
+	_tuish_guard_enter
 	case "$_tuish_box_backend-$1" in
 		ascii-*)        _tuish_fgr_row=$_tuish_box_a_rounded;;
 		unicode-double) _tuish_fgr_row=$_tuish_box_u_double;;
@@ -112,6 +113,7 @@ _tuish_form_glyph_row ()
 	set -- $_tuish_fgr_row
 	_tuish_fgr_h=$1;  _tuish_fgr_v=$2
 	_tuish_fgr_tl=$3; _tuish_fgr_tr=$4; _tuish_fgr_bl=$5; _tuish_fgr_br=$6
+	_tuish_guard_leave
 	return 0
 }
 
@@ -123,6 +125,10 @@ _tuish_form_glyph_row ()
 # budget is kept whole rather than split.
 _tuish_form_wrap ()
 {
+	# `set -- $_fw_line` splits caller prose. With the host's globbing restored,
+	# a word like `*Data` would expand against the CWD, so pin noglob (and byte
+	# mode) for the walk and restore on the single exit below.
+	_tuish_guard_enter
 	local _fw_text=$1 _fw_pre=$2 _fw_role=$3
 	local _fw_rest _fw_line _fw_word _fw_out _fw_cur _fw_ww _fw_budget _fw_v
 	_tuish_form_width
@@ -158,6 +164,7 @@ _tuish_form_wrap ()
 		if test -n "$_fw_out"
 		then palette_wrap "$_fw_role" "${_fw_pre}${_fw_out}"; printf '\n'; fi
 	done
+	_tuish_guard_leave
 	return 0
 }
 

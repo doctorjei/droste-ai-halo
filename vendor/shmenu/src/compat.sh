@@ -10,7 +10,9 @@ _tuish_compat_loaded=1
 # Source first, before any other module.  Do not execute directly.
 #
 # Provides:
-#   Shell options    - set -euf, zsh POSIX compat unsetopt
+#   Host state       - save/restore the caller's glob bit, -e/-u and locale
+#   _tuish_guard_*  - re-entrant byte/noglob guard (pins C + noglob per call)
+#   Shell options    - set -euf during load, zsh POSIX compat unsetopt
 #   _tuish_printf   - 1 if printf is usable for output, 0 for mksh (use echo -ne)
 #   _tuish_out()    - output primitive (printf or echo -ne depending on shell)
 #   alias local      - ksh93 compatibility (local → typeset)
@@ -18,20 +20,115 @@ _tuish_compat_loaded=1
 #   tuish_fnfix      - make `local` scope in POSIX functions on ksh93
 #   _tuish_*         - one-time capability probes
 
+# ─── Host state (saved before we touch anything) ─────────────────
+# shmenu must not leave its process state on the host. A library that
+# turns on noglob or pins LC_ALL=C in a host that had neither changes that
+# host's control flow and locale silently — glob loops stop matching files,
+# children inherit C, `${#var}` flips from chars to bytes. Save what the host
+# had so `tuish_host_restore` (called at the end of this file, and available
+# to an app) can put it back exactly.
+#
+# `$-` carries the option letters; `set -euf` below sets e, u and f. The
+# locale is restored from the set-ness and value of LC_ALL/LC_CTYPE (LANG is
+# never modified). A variable the host had unset is unset again, not emptied:
+# `LC_ALL=` and no LC_ALL are not the same thing to a shell.
+_tuish_host_glob=0
+case $- in *f*) _tuish_host_glob=1;; esac
+_tuish_host_errexit=0
+case $- in *e*) _tuish_host_errexit=1;; esac
+_tuish_host_nounset=0
+case $- in *u*) _tuish_host_nounset=1;; esac
+
+_tuish_orig_lang="${LANG:-}"
+_tuish_orig_lc_all_set=''
+if test -n "${LC_ALL+x}"; then _tuish_orig_lc_all_set=set; fi
+_tuish_orig_lc_all="${LC_ALL:-}"
+_tuish_orig_lc_ctype_set=''
+if test -n "${LC_CTYPE+x}"; then _tuish_orig_lc_ctype_set=set; fi
+_tuish_orig_lc_ctype="${LC_CTYPE:-}"
+
+# Public: restore the host's glob state, locale and -e/-u to what they were
+# when compat.sh was sourced. Called automatically at the end of this file;
+# an app may call it again after changing state itself.
+tuish_host_restore ()
+{
+	if test "$_tuish_orig_lc_all_set" = set
+	then LC_ALL=$_tuish_orig_lc_all; export LC_ALL
+	else unset LC_ALL; fi
+	if test "$_tuish_orig_lc_ctype_set" = set
+	then LC_CTYPE=$_tuish_orig_lc_ctype; export LC_CTYPE
+	else unset LC_CTYPE; fi
+	if test "$_tuish_host_glob" -eq 1; then set -f; else set +f; fi
+	if test "$_tuish_host_nounset" -eq 1; then set -u; else set +u; fi
+	if test "$_tuish_host_errexit" -eq 1; then set -e; else set +e; fi
+	return 0
+}
+
 # ─── Shell options ───────────────────────────────────────────────
 
 set -euf
 unsetopt NO_POSIX_TRAPS FLOW_CONTROL GLOB NO_MATCH NO_SH_WORD_SPLIT NO_PROMPT_SUBST 2>/dev/null || :
 
 # ─── Locale ──────────────────────────────────────────────────────
-# Force byte-oriented locale for consistent string operations across
-# all shells.
-
-_tuish_orig_lang="${LANG:-}"
-_tuish_orig_lc_all="${LC_ALL:-}"
-_tuish_orig_lc_ctype="${LC_CTYPE:-}"
+# Pin a byte-oriented locale for the toolkit's own work. This is NOT left
+# behind: the guard below saves/restores it around every function that needs
+# it, and `tuish_host_restore` puts the host's values back at the end of load.
 LC_ALL=C; export LC_ALL
 LC_CTYPE=C; export LC_CTYPE
+
+# ─── Re-entrant byte/noglob guard ────────────────────────────────
+# Every function that reads bytes with `${#}`/`${x#?}`/`${x:i:1}`, or that
+# splits a word list that can contain caller text, calls `_tuish_guard_enter`
+# and a matching `_tuish_guard_leave`. The OUTERMOST enter saves the caller's
+# locale and glob bit and pins C + noglob; nested enters only count. The
+# outermost leave restores. Depth is the only state, so the guard composes
+# through the call graph without each caller knowing who else is running.
+#
+# Pair every enter with exactly one leave on EVERY return path. The guard does
+# not use `local` (it must behave the same before and after tuish_fnfix), and
+# its variables are module-private.
+_tuish_guard_depth=0
+_tuish_guard_prev_glob=0
+_tuish_guard_prev_lc_all_set=''
+_tuish_guard_prev_lc_all=''
+_tuish_guard_prev_lc_ctype_set=''
+_tuish_guard_prev_lc_ctype=''
+
+_tuish_guard_enter ()
+{
+	if test "$_tuish_guard_depth" -eq 0
+	then
+		_tuish_guard_prev_glob=0
+		case $- in *f*) _tuish_guard_prev_glob=1;; *) set -f;; esac
+		_tuish_guard_prev_lc_all_set=''
+		if test -n "${LC_ALL+x}"; then _tuish_guard_prev_lc_all_set=set; fi
+		_tuish_guard_prev_lc_all="${LC_ALL:-}"
+		_tuish_guard_prev_lc_ctype_set=''
+		if test -n "${LC_CTYPE+x}"; then _tuish_guard_prev_lc_ctype_set=set; fi
+		_tuish_guard_prev_lc_ctype="${LC_CTYPE:-}"
+		LC_ALL=C; export LC_ALL
+		LC_CTYPE=C; export LC_CTYPE
+	fi
+	_tuish_guard_depth=$((_tuish_guard_depth + 1))
+	return 0
+}
+
+_tuish_guard_leave ()
+{
+	test "$_tuish_guard_depth" -gt 0 || return 0
+	_tuish_guard_depth=$((_tuish_guard_depth - 1))
+	if test "$_tuish_guard_depth" -eq 0
+	then
+		if test "$_tuish_guard_prev_lc_all_set" = set
+		then LC_ALL=$_tuish_guard_prev_lc_all; export LC_ALL
+		else unset LC_ALL; fi
+		if test "$_tuish_guard_prev_lc_ctype_set" = set
+		then LC_CTYPE=$_tuish_guard_prev_lc_ctype; export LC_CTYPE
+		else unset LC_CTYPE; fi
+		if test "$_tuish_guard_prev_glob" -eq 0; then set +f; fi
+	fi
+	return 0
+}
 
 # ─── Shell detection ──────────────────────────────────────────────
 
@@ -121,6 +218,10 @@ tuish_need ()
 		_tuish_need_hit=''
 		_tuish_need_shadow=''
 		_tuish_need_roots="${_tuish_src_dir:-}:${_tuish_mod_path:-}"
+		# Module roots are filesystem paths: a `[`, `*` or `?` in one must
+		# not glob against the caller's working directory. No returns inside
+		# this loop, so the guard always pairs.
+		_tuish_guard_enter
 		IFS=:
 		for _tuish_need_root in $_tuish_need_roots
 		do
@@ -135,6 +236,7 @@ tuish_need ()
 			fi
 		done
 		IFS=$_tuish_need_ifs
+		_tuish_guard_leave
 		if test -z "$_tuish_need_hit"
 		then
 			printf 'tuish: module not found: %s (searched: %s)\n' \
@@ -241,6 +343,10 @@ _tuish_fnfix ()
 	# A start line is an identifier at column 0 followed by `()`. Body lines in the dump are
 	# indented, and `{` / `}` do not match the pattern, so they cannot be mistaken for one.
 	_tuish_fnfix_ifs="$IFS"
+	# The dump is split into LINES by IFS, then each line is subject to
+	# pathname expansion: a function body holding `*` or `[` must not glob
+	# against the caller's working directory. No returns inside the loop.
+	_tuish_guard_enter
 	IFS='
 '
 	for _tuish_fnfix_line in $_tuish_fnfix_all
@@ -262,6 +368,7 @@ ${_tuish_fnfix_line}"
 	done
 	test -n "$_tuish_fnfix_n" && _tuish_fnfix_emit
 	IFS="$_tuish_fnfix_ifs"
+	_tuish_guard_leave
 
 	unset _tuish_fnfix_all _tuish_fnfix_n _tuish_fnfix_b _tuish_fnfix_line \
 	      _tuish_fnfix_ifs 2>/dev/null || :
@@ -317,16 +424,23 @@ _tuish_probe ()
 # later branches for specific shells / environments. Covers:
 #
 #   _tuish_readline                         bash `read -e` + readline `bind` (line editing)
-#   _tuish_local                            `local` scopes inside a POSIX function
 #   _tuish_pipefail                         `set -o pipefail`
 #   _tuish_substr/_tuish_subst              `${var:off:len}` / `${var//pat/repl}`
 #   _tuish_test/_tuish_arith                `[[ ]]` / `(( ))`
 #
 # The probe must *verify* behavior, not merely that the syntax parses; e.g., zsh accepts `read -n`
-# (for which it is a completion flag there that reads nothing), and absent `local` fails the same
-# way as a leaking one does. Each test ends in `[ … ]` to check its actual result.
+# (for which it is a completion flag there that reads nothing). Each test ends in `[ … ]` to check
+# its actual result.
+#
+# The container is a COMMAND SUBSTITUTION, not a `( … )` subshell: a fork-free shell (wasi-sh,
+# which runs busybox ash in-process) has no `fork()` and cannot run a subshell, but executes
+# command substitutions and pipes. On shells that do fork, this is one fork per probe, the same
+# as a subshell; the probe's stderr is redirected INSIDE the substitution so a failing probe is
+# contained to its command, and only its flag becomes 0. (The expansions that would abort the
+# nested shell when unsupported are exactly the ones being probed, so each needs its own
+# substitution; merging several into one is only safe for the non-fatal probes.)
 
-	if ( set +eu; eval "$2" ) 2>/dev/null
+	if _tuish_probe_r=$( set +eu; eval "$2" 2>/dev/null )
 	then
 		eval "$1=1"
 	else
@@ -345,14 +459,9 @@ _tuish_probe _tuish_readline '
 	printf "x\n" | { read -e -r _tuish_probe_v; [ "$_tuish_probe_v" = x ]; }
 '
 
-# Whether `local` scopes correctly inside a POSIX function. False when it leaks or is absent.
-_tuish_probe _tuish_local '
-	_tuish_probe_v=out
-	_tuish_probe_f () { local _tuish_probe_v=in; }
-	_tuish_probe_f && [ "$_tuish_probe_v" = out ]
-'
-
-# Shell-syntax flags (fast/slow selection).
+# Shell-syntax flags (fast/slow selection). `local` is not probed: `tuish_fnfix`
+# already makes it scope by re-declaring framework functions (and upstream main's
+# polyfill does the same), so a cached flag would have no consumer.
 _tuish_probe _tuish_pipefail 'set -o pipefail'
 _tuish_probe _tuish_substr '_tuish_probe_v=abcdef; [ "${_tuish_probe_v:1:3}" = bcd ]'
 _tuish_probe _tuish_subst '_tuish_probe_v=aaa; [ "${_tuish_probe_v//a/b}" = bbb ]'
@@ -365,3 +474,9 @@ _tuish_probe _tuish_arith '
 
 # The harness is single-use; drop it so "no re-probing" is enforced by absence.
 unset -f _tuish_probe
+unset _tuish_probe_r 2>/dev/null || :
+
+# ─── Leave the host as we found it ───────────────────────────────
+# Everything above ran under `set -euf` and LC_ALL=C. Restore the caller's
+# options and locale now; modules sourced later self-protect with the guard.
+tuish_host_restore

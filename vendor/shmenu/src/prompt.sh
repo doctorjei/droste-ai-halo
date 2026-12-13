@@ -457,7 +457,13 @@ tuish_prompt ()
 		# 1. quit (before options, so it wins on overlap)
 		if test -n "$_tuish_prompt_ans"
 		then
-			for _tuish_prompt_q in $_tuish_prompt_quit
+			# Quit words are host-supplied. Split them with globbing off, then
+			# restore immediately: the body returns early and must not leak
+			# noglob to the host.
+			case $- in *f*) _tuish_prompt_hadf=1;; *) _tuish_prompt_hadf=0; set -f;; esac
+			set -- $_tuish_prompt_quit
+			if test $_tuish_prompt_hadf -eq 0; then set +f; fi
+			for _tuish_prompt_q in "$@"
 			do
 				if test "$_tuish_prompt_ans" = "$_tuish_prompt_q"
 				then
@@ -646,7 +652,11 @@ tuish_ask_text ()
 	_tuish_text_trim=$(printf '%s' "$_tuish_text_trim" | tr 'A-Z' 'a-z')
 	if test -n "$_tuish_text_trim"
 	then
-		for _tuish_text_q in $_tuish_text_quit
+		# Split with globbing off; restore before the loop body, which returns.
+		case $- in *f*) _tuish_text_hadf=1;; *) _tuish_text_hadf=0; set -f;; esac
+		set -- $_tuish_text_quit
+		if test $_tuish_text_hadf -eq 0; then set +f; fi
+		for _tuish_text_q in "$@"
 		do
 			if test "$_tuish_text_trim" = "$_tuish_text_q"
 			then
